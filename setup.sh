@@ -76,6 +76,25 @@ except Exception:
 PY
 }
 
+read_env_var() {
+  local key="$1"
+  python3 -I -B - "$ENV_FILE" "$key" <<'PY'
+import pathlib, re, sys
+env_path = pathlib.Path(sys.argv[1])
+key = sys.argv[2]
+if not re.fullmatch(r"[A-Z_][A-Z0-9_]*", key) or not env_path.is_file() or env_path.is_symlink():
+    raise SystemExit(1)
+val = ""
+for ln in env_path.read_text(encoding="utf-8").splitlines():
+    stripped = ln.lstrip()
+    if stripped.startswith(f"{key}="):
+        val = stripped.split("=", 1)[1].strip()
+if not re.fullmatch(r"[0-9]{1,10}", val):
+    raise SystemExit(1)
+print(val)
+PY
+}
+
 seed_folder() {
   local name="$1"
   local dst="${CONTENT_DIR}/${name}"
@@ -176,6 +195,10 @@ cmd_init() {
     python3 -I -B "${ROOT_DIR}/scripts/channel_setup.py" menu \
       --env-file "$ENV_FILE" \
       --key-dir "$KEYPROXY_DIR" || true
+    if [ "$(id -u)" -eq 0 ]; then
+      chown -R "${proxy_uid}:${proxy_gid}" "$KEYPROXY_DIR"
+      find "$KEYPROXY_DIR" -maxdepth 1 -type f -exec chmod 0600 {} +
+    fi
   fi
 
   say "Prepared .env (0600) and data/ directories."
@@ -200,9 +223,22 @@ cmd_channels() {
   local target="${1:-menu}"
   mkdir -p "$KEYPROXY_DIR"
   chmod 0700 "$KEYPROXY_DIR"
+  local rc=0
   python3 -I -B "${ROOT_DIR}/scripts/channel_setup.py" "$target" \
     --env-file "$ENV_FILE" \
-    --key-dir "$KEYPROXY_DIR"
+    --key-dir "$KEYPROXY_DIR" || rc=$?
+  if [ "$(id -u)" -eq 0 ]; then
+    local proxy_uid proxy_gid
+    proxy_uid="$(read_env_var OCC_PROXY_UID || true)"
+    proxy_gid="$(read_env_var OCC_PROXY_GID || true)"
+    proxy_uid="${proxy_uid:-1001}"
+    proxy_gid="${proxy_gid:-1001}"
+    chown -R "${proxy_uid}:${proxy_gid}" "$KEYPROXY_DIR"
+    find "$KEYPROXY_DIR" -maxdepth 1 -type f -exec chmod 0600 {} +
+  fi
+  if [ "$rc" -ne 0 ]; then
+    return "$rc"
+  fi
   if command -v docker >/dev/null 2>&1 && docker compose -f "${ROOT_DIR}/docker-compose.yml" ps -q ops-hub 2>/dev/null | grep -q .; then
     say "Refreshing running containers to pick up updated channel settings..."
     docker compose -f "${ROOT_DIR}/docker-compose.yml" up -d --force-recreate ops-hub occ-scheduler

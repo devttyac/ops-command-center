@@ -36,7 +36,8 @@ def redact_text(text: str, secret: str) -> str:
         return text
     out = text.replace(secret, "[REDACTED]")
     quoted = urllib.parse.quote(secret, safe="")
-    out = out.replace(quoted, "[REDACTED]").replace(quoted.lower(), "[REDACTED]")
+    quoted_lower_hex = re.sub(r"%[0-9A-F]{2}", lambda m: m.group(0).lower(), quoted)
+    out = out.replace(quoted, "[REDACTED]").replace(quoted_lower_hex, "[REDACTED]")
     return out
 
 
@@ -76,8 +77,8 @@ def validate_slack_channel(channel_id: str) -> str:
 
 def resolve_public_https(raw_url: str) -> tuple[str, str]:
     url = raw_url.strip()
-    if not url or any(ord(c) < 0x21 or ord(c) > 0x7E for c in url):
-        raise ValueError("Webhook URL must be printable ASCII HTTPS with no spaces.")
+    if "\\" in url or not url or any(ord(c) < 0x21 or ord(c) > 0x7E for c in url):
+        raise ValueError("Webhook URL must be printable ASCII HTTPS without spaces or backslashes.")
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme != "https" or not parsed.hostname:
         raise ValueError("Webhook URL must use https:// with a valid hostname.")
@@ -107,6 +108,14 @@ def resolve_public_https(raw_url: str) -> tuple[str, str]:
         return str(ip_obj)
 
     try:
+        raw_port = parsed.port
+    except ValueError as exc:
+        raise ValueError("Invalid URL port.") from exc
+    if raw_port is not None and not (1 <= raw_port <= 65535):
+        raise ValueError("Invalid URL port.")
+    port = 443 if raw_port is None else raw_port
+
+    try:
         literal = ipaddress.ip_address(host)
     except ValueError:
         literal = None
@@ -118,11 +127,6 @@ def resolve_public_https(raw_url: str) -> tuple[str, str]:
             raise ValueError("Non-canonical IPv4 host rejected.")
     except OSError:
         pass
-
-    try:
-        port = parsed.port or 443
-    except ValueError as exc:
-        raise ValueError("Invalid URL port.") from exc
 
     infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     if not infos:

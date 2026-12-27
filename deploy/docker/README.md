@@ -41,4 +41,4 @@ The wizard generates `0600` secrets, seeds starter notes into `data/content/`, c
 ## Rootless vs Root Mode
 
 - Running `./setup.sh init` as a regular user sets `OCC_UID`, `OCC_GID`, `OCC_PROXY_UID`, and `OCC_PROXY_GID` to your user ID (`0600` key files; container mount isolation still prevents `ops-hub` from reading `data/keyproxy/`).
-- Running `./setup.sh init` as `root` isolates `ops-hub` (`1000`) and `occ-keyproxy` (`1001`) across separate UIDs (`0640` key files).
+- Running `./setup.sh init` as `root` isolates `ops-hub` (`1000`) and `occ-keyproxy` (`1001`) across separate UIDs (`0640` credential files in `data/creds/`, `0600` key files in `data/keyproxy/` owned by UID/GID `1001`).

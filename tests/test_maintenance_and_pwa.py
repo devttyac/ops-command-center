@@ -474,7 +474,7 @@ def test_projects_file_checkpoints_and_dedicated_pages(tmp_path: Path) -> None:
     cfg, client, csrf = _setup_client(tmp_path)
     conn = connect_db(cfg.db_path)
     try:
-        enroll_host(conn, HostEnrollIn(host_id="workstation-b", display_name="Mac Mini", host_class="intermittent"))
+        enroll_host(conn, HostEnrollIn(host_id="workstation-b", display_name="Workstation B", host_class="intermittent"))
         now_ts = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         conn.execute(
             "INSERT INTO host_snapshots (host_id, sequence_no, collected_at, received_at, content_sha256, payload_json) VALUES (?,?,?,?,?,?)",
@@ -680,7 +680,7 @@ def test_overview_compact_and_pending_todos_auto_pagination(tmp_path: Path) -> N
     cfg, client, _ = _setup_client(tmp_path)
     conn = connect_db(cfg.db_path)
     try:
-        enroll_host(conn, HostEnrollIn(host_id="workstation-b", display_name="Mac Mini", host_class="intermittent"))
+        enroll_host(conn, HostEnrollIn(host_id="workstation-b", display_name="Workstation B", host_class="intermittent"))
         now_ts = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         cps = [
             {"handle": f"cp-{i}", "project": f"Proj {i}", "branch": "main", "age_days": i, "first_step": f"Step {i}"}
@@ -806,8 +806,8 @@ def test_decluttered_header_pill_colors_filters_and_global_search(tmp_path: Path
 
     conn = connect_db(cfg.db_path)
     try:
-        enroll_host(conn, HostEnrollIn(host_id="workstation-b", display_name="Mac Mini", host_class="intermittent"))
-        enroll_host(conn, HostEnrollIn(host_id="workstation-a", display_name="CachyOS", host_class="intermittent"))
+        enroll_host(conn, HostEnrollIn(host_id="workstation-b", display_name="Workstation B", host_class="intermittent"))
+        enroll_host(conn, HostEnrollIn(host_id="workstation-a", display_name="Workstation A", host_class="intermittent"))
         now_ts = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         w2_plans = [
             {"id": f"plan-{i}", "title": f"AlphaPlan {i}", "stage": "design" if i <= 4 else "executing", "source_host": "workstation-b", "objective": f"Build feature {i}"}
@@ -1612,7 +1612,7 @@ def test_configurable_housekeeping_policy_ui_validation_and_runner(tmp_path: Pat
 
     w1 = tmp_path / "content-demo"
     w1.mkdir()
-    spool_dir = tmp_path / "asof_spool"
+    spool_dir = tmp_path / "events_spool"
     spool_dir.mkdir(mode=0o770)
     cfg = Settings(
         db_path=tmp_path / "cc.db",

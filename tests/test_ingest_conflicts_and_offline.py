@@ -69,20 +69,20 @@ def test_ingest_ordering_authority_conflicts_secret_no_echo_and_session_pending(
 
     conn = connect_db(cfg.db_path)
     try:
-        _, mini_key = enroll_host(
+        _, ws_b_key = enroll_host(
             conn,
             HostEnrollIn(
                 host_id="workstation-b",
-                display_name="Mac Mini",
+                display_name="Workstation B",
                 host_class="intermittent",
                 capabilities=["projects", "agents", "git", "checkpoints", "commitments", "renewals"],
             ),
         )
-        _, cachy_key = enroll_host(
+        _, ws_a_key = enroll_host(
             conn,
             HostEnrollIn(
                 host_id="workstation-a",
-                display_name="CachyOS",
+                display_name="Workstation A",
                 host_class="intermittent",
                 capabilities=["agents", "git", "checkpoints"],
             ),
@@ -90,11 +90,11 @@ def test_ingest_ordering_authority_conflicts_secret_no_echo_and_session_pending(
     finally:
         conn.close()
 
-    # Valid Mac Mini push with non-UTC +08:00 timestamp (normalized to UTC 'Z' on ingest)
+    # Valid Workstation B push with non-UTC +08:00 timestamp (normalized to UTC 'Z' on ingest)
     plus8_ts = (dt.datetime.now(dt.timezone(dt.timedelta(hours=8))) - dt.timedelta(minutes=10)).isoformat()
     r1 = client.post(
         "/api/v1/ingest",
-        headers={"Authorization": f"Bearer {mini_key}"},
+        headers={"Authorization": f"Bearer {ws_b_key}"},
         json={
             "host_id": "workstation-b",
             "sequence_no": 1,
@@ -123,7 +123,7 @@ def test_ingest_ordering_authority_conflicts_secret_no_echo_and_session_pending(
     # Stale sequence_no rejected with 409
     r_stale = client.post(
         "/api/v1/ingest",
-        headers={"Authorization": f"Bearer {mini_key}"},
+        headers={"Authorization": f"Bearer {ws_b_key}"},
         json={"host_id": "workstation-b", "sequence_no": 1, "collected_at": _now_iso(-5)},
     )
     assert r_stale.status_code == 409
@@ -131,15 +131,15 @@ def test_ingest_ordering_authority_conflicts_secret_no_echo_and_session_pending(
     # Out-of-order collected_at rejected with 409
     r_ooo = client.post(
         "/api/v1/ingest",
-        headers={"Authorization": f"Bearer {mini_key}"},
+        headers={"Authorization": f"Bearer {ws_b_key}"},
         json={"host_id": "workstation-b", "sequence_no": 2, "collected_at": _now_iso(-20)},
     )
     assert r_ooo.status_code == 409
 
-    # CachyOS lacks projects capability -> 403
+    # Workstation A lacks projects capability -> 403
     r_unauth = client.post(
         "/api/v1/ingest",
-        headers={"Authorization": f"Bearer {cachy_key}"},
+        headers={"Authorization": f"Bearer {ws_a_key}"},
         json={
             "host_id": "workstation-a",
             "sequence_no": 1,
@@ -152,7 +152,7 @@ def test_ingest_ordering_authority_conflicts_secret_no_echo_and_session_pending(
     # Cross-host git conflict detected
     r_conflict = client.post(
         "/api/v1/ingest",
-        headers={"Authorization": f"Bearer {cachy_key}"},
+        headers={"Authorization": f"Bearer {ws_a_key}"},
         json={
             "host_id": "workstation-a",
             "sequence_no": 1,
@@ -174,7 +174,7 @@ def test_ingest_ordering_authority_conflicts_secret_no_echo_and_session_pending(
 
     r_same = client.post(
         "/api/v1/ingest",
-        headers={"Authorization": f"Bearer {cachy_key}"},
+        headers={"Authorization": f"Bearer {ws_a_key}"},
         json={
             "host_id": "workstation-a",
             "sequence_no": 2,
@@ -183,9 +183,9 @@ def test_ingest_ordering_authority_conflicts_secret_no_echo_and_session_pending(
         },
     )
     assert r_same.status_code == 200
-    r_mini_same = client.post(
+    r_ws_b_same = client.post(
         "/api/v1/ingest",
-        headers={"Authorization": f"Bearer {mini_key}"},
+        headers={"Authorization": f"Bearer {ws_b_key}"},
         json={
             "host_id": "workstation-b",
             "sequence_no": 2,
@@ -196,7 +196,7 @@ def test_ingest_ordering_authority_conflicts_secret_no_echo_and_session_pending(
             "git_pulse": [{"repo": "ops-demo", "branch": "master", "dirty_count": 0, "head_sha": "aaa11111"}],
         },
     )
-    assert r_mini_same.status_code == 200
+    assert r_ws_b_same.status_code == 200
     conn_d2 = connect_db(cfg.db_path)
     try:
         statuses = {
@@ -211,7 +211,7 @@ def test_ingest_ordering_authority_conflicts_secret_no_echo_and_session_pending(
     # Changing commit SHA reopens conflict
     r_changed = client.post(
         "/api/v1/ingest",
-        headers={"Authorization": f"Bearer {cachy_key}"},
+        headers={"Authorization": f"Bearer {ws_a_key}"},
         json={
             "host_id": "workstation-a",
             "sequence_no": 3,
@@ -231,7 +231,7 @@ def test_ingest_ordering_authority_conflicts_secret_no_echo_and_session_pending(
     leaked = "sk-" + "abcdefghijklmnopqrstuvwxyz123456"
     r_secret = client.post(
         "/api/v1/ingest",
-        headers={"Authorization": f"Bearer {cachy_key}"},
+        headers={"Authorization": f"Bearer {ws_a_key}"},
         json={
             "host_id": "workstation-a",
             "sequence_no": 4,
@@ -248,7 +248,7 @@ def test_ingest_ordering_authority_conflicts_secret_no_echo_and_session_pending(
         new_key = rotate_host_key(conn, "workstation-a")
         r_old = client.post(
             "/api/v1/ingest",
-            headers={"Authorization": f"Bearer {cachy_key}"},
+            headers={"Authorization": f"Bearer {ws_a_key}"},
             json={"host_id": "workstation-a", "sequence_no": 4, "collected_at": _now_iso(1)},
         )
         assert r_old.status_code == 401
@@ -280,17 +280,17 @@ def test_intermittent_offline_host_does_not_fire_down_alert(tmp_path: Path) -> N
         enroll_host(
             conn,
             HostEnrollIn(
-                host_id="mba",
-                display_name="MacBook Air",
+                host_id="laptop-a",
+                display_name="Laptop A",
                 host_class="intermittent",
                 heartbeat_ttl_minutes=5,
             ),
         )
         old_ts = _now_iso(-1440)
-        conn.execute("UPDATE hosts SET last_seen_at = ?, last_collected_at = ? WHERE host_id = 'mba'", (old_ts, old_ts))
+        conn.execute("UPDATE hosts SET last_seen_at = ?, last_collected_at = ? WHERE host_id = 'laptop-a'", (old_ts, old_ts))
         conn.commit()
         report = check_dependencies(conn, cfg)
         assert report["checks"]["always_on_hosts"]["ok"] is True
-        assert "mba" in report["checks"]["always_on_hosts"]["intermittent_offline_suppressed"]
+        assert "laptop-a" in report["checks"]["always_on_hosts"]["intermittent_offline_suppressed"]
     finally:
         conn.close()

@@ -58,9 +58,10 @@ _SECRET_LEAK_RE = re.compile(
     r"hooks\.slack\.com/services/[A-Za-z0-9/_-]{16,}|"
     r"(?<![A-Za-z0-9])AIza[0-9A-Za-z_-]{30,}|"
     r"(?<![A-Za-z0-9])occ_host_[A-Za-z0-9_-]{20,}|"
-    r"\b\d{8,10}:[A-Za-z0-9_-]{35}\b|"
+    r"(?<![A-Za-z0-9])cc_host_[A-Za-z0-9_-]{20,}|"
+    r"(?<![A-Za-z0-9])(?:bot)?\d{6,15}(?::|%3[Aa])[A-Za-z0-9_-]{20,120}(?![A-Za-z0-9_-])|"
     r"(?<![A-Za-z0-9])eyJ[A-Za-z0-9_-]{15,}\.eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}|"
-    r"(?<![A-Za-z0-9])AKIA[0-9A-Z]{16}|"
+    r"(?<![A-Za-z0-9])A[KS]IA[0-9A-Z]{16}(?![A-Za-z0-9])|"
     r"BEGIN (?:RSA |EC |DSA |ENCRYPTED |OPENSSH )?PRIVATE KEY"
     r")"
 )
@@ -142,8 +143,30 @@ def _push_content(args: argparse.Namespace) -> int:
     api_key = os.environ.get("OCC_HOST_API_KEY", "").strip()
     if not hub_url or not host_id or not api_key:
         raise SystemExit("Set OCC_HUB_URL, OCC_HOST_ID, and OCC_HOST_API_KEY environment variables.")
+    if "\\" in hub_url or any(
+        ch.isspace()
+        or ord(ch) < 0x20
+        or ord(ch) == 0x7F
+        or (0x80 <= ord(ch) <= 0x9F)
+        or (0xE0000 <= ord(ch) <= 0xE007F)
+        or unicodedata.category(ch) == "Cf"
+        for ch in hub_url
+    ):
+        raise SystemExit("OCC_HUB_URL must not contain whitespace, backslash, control, or format characters.")
+    if "?" in hub_url or "#" in hub_url:
+        raise SystemExit("OCC_HUB_URL must not contain query or fragment.")
     parsed = urllib.parse.urlparse(hub_url)
-    is_loopback = (parsed.hostname or "") in ("127.0.0.1", "localhost", "::1")
+    try:
+        hub_port = parsed.port
+    except ValueError as exc:
+        raise SystemExit("OCC_HUB_URL contains an invalid port.") from exc
+    if hub_port is not None and not (1 <= hub_port <= 65535):
+        raise SystemExit("OCC_HUB_URL contains an invalid port.")
+    if not parsed.hostname or "%" in parsed.hostname:
+        raise SystemExit("OCC_HUB_URL must include a valid hostname without IPv6 zone IDs.")
+    if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
+        raise SystemExit("OCC_HUB_URL must not contain embedded credentials.")
+    is_loopback = parsed.hostname in ("127.0.0.1", "localhost", "::1")
     if parsed.scheme != "https" and not (args.allow_insecure_loopback and is_loopback and parsed.scheme == "http"):
         raise SystemExit("OCC_HUB_URL must use https:// (or pass --allow-insecure-loopback for localhost).")
     body_text = args.body
