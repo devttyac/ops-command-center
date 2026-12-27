@@ -43,7 +43,7 @@ jobs:
             -r requirements.lock -r requirements-dev.lock
 
       - name: Run pytest suite
-        run: pytest -q tests
+        run: python3 -m pytest -q tests
 
       - name: Run client JavaScript unit tests
         run: node --test tests/test_ui_client_js.mjs
