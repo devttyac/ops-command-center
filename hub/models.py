@@ -33,9 +33,10 @@ _SECRET_LEAK_RE = re.compile(
     r"hooks\.slack\.com/services/[A-Za-z0-9/_-]{16,}|"
     r"(?<![A-Za-z0-9])AIza[0-9A-Za-z_-]{30,}|"
     r"(?<![A-Za-z0-9])occ_host_[A-Za-z0-9_-]{20,}|"
-    r"\b\d{8,10}:[A-Za-z0-9_-]{35}\b|"
+    r"(?<![A-Za-z0-9])cc_host_[A-Za-z0-9_-]{20,}|"
+    r"(?<![A-Za-z0-9])(?:bot)?\d{6,15}(?::|%3[Aa])[A-Za-z0-9_-]{20,120}(?![A-Za-z0-9_-])|"
     r"(?<![A-Za-z0-9])eyJ[A-Za-z0-9_-]{15,}\.eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}|"
-    r"(?<![A-Za-z0-9])AKIA[0-9A-Z]{16}|"
+    r"(?<![A-Za-z0-9])A[KS]IA[0-9A-Z]{16}(?![A-Za-z0-9])|"
     r"BEGIN (?:RSA |EC |DSA |ENCRYPTED |OPENSSH )?PRIVATE KEY"
     r")"
 )
@@ -223,7 +224,7 @@ def resolve_and_validate_safe_https_url(url: str, *, allow_tailscale_cgnat: bool
     raw = url.strip()
     if not raw:
         return "", ""
-    if any(
+    if "\\" in raw or any(
         ch.isspace()
         or ord(ch) < 0x20
         or ord(ch) == 0x7F
@@ -232,7 +233,7 @@ def resolve_and_validate_safe_https_url(url: str, *, allow_tailscale_cgnat: bool
         or unicodedata.category(ch) == "Cf"
         for ch in raw
     ):
-        raise ValueError("URL must not contain whitespace, control, or format characters")
+        raise ValueError("URL must not contain whitespace, backslash, control, or format characters")
     parsed = urllib.parse.urlparse(raw)
     if parsed.scheme != "https" or not parsed.hostname:
         raise ValueError("URL must use https:// with a valid hostname")
@@ -259,6 +260,14 @@ def resolve_and_validate_safe_https_url(url: str, *, allow_tailscale_cgnat: bool
             raise ValueError(f"Non-global IP target is forbidden: {ip_obj}")
         return str(ip_obj)
 
+    try:
+        raw_port = parsed.port
+    except ValueError as exc:
+        raise ValueError("Invalid URL port") from exc
+    if raw_port is not None and not (1 <= raw_port <= 65535):
+        raise ValueError("Invalid URL port")
+    port = 443 if raw_port is None else raw_port
+
     literal: ipaddress.IPv4Address | ipaddress.IPv6Address | None = None
     try:
         literal = ipaddress.ip_address(host)
@@ -272,11 +281,6 @@ def resolve_and_validate_safe_https_url(url: str, *, allow_tailscale_cgnat: bool
             raise ValueError("Non-canonical IPv4 host rejected")
     except OSError:
         pass
-
-    try:
-        port = parsed.port or 443
-    except ValueError as exc:
-        raise ValueError("Invalid URL port") from exc
 
     try:
         infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
@@ -413,7 +417,7 @@ class ProjectItem(_StrictBase):
     def _clean_artifacts(cls, v: list[str]) -> list[str]:
         out: list[str] = []
         for a in v[:20]:
-            cleaned = sanitize_text(str(a)[:1024], 180)
+            cleaned = sanitize_text(str(a), 180)
             if cleaned:
                 out.append(cleaned)
         return out

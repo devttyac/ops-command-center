@@ -34,15 +34,16 @@ _SECRET_LEAK_RE = re.compile(
     r"hooks\.slack\.com/services/[A-Za-z0-9/_-]{16,}|"
     r"(?<![A-Za-z0-9])AIza[0-9A-Za-z_-]{30,}|"
     r"(?<![A-Za-z0-9])occ_host_[A-Za-z0-9_-]{20,}|"
-    r"\b\d{8,10}:[A-Za-z0-9_-]{35}\b|"
+    r"(?<![A-Za-z0-9])cc_host_[A-Za-z0-9_-]{20,}|"
+    r"(?<![A-Za-z0-9])(?:bot)?\d{6,15}(?::|%3[Aa])[A-Za-z0-9_-]{20,120}(?![A-Za-z0-9_-])|"
     r"(?<![A-Za-z0-9])eyJ[A-Za-z0-9_-]{15,}\.eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}|"
-    r"(?<![A-Za-z0-9])AKIA[0-9A-Z]{16}|"
+    r"(?<![A-Za-z0-9])A[KS]IA[0-9A-Z]{16}(?![A-Za-z0-9])|"
     r"BEGIN (?:RSA |EC |DSA |ENCRYPTED |OPENSSH )?PRIVATE KEY"
     r")"
 )
 
 
-def _clean_text(value: Any, max_len: int) -> str:
+def _clean_text(value: Any, max_len: int | None) -> str:
     """Strip ANSI escapes, Unicode Cf/bidi/Tag-block formatters, and ASCII/C1 control chars."""
     raw = _ANSI_ESCAPE_RE.sub("", str(value or ""))
     out: list[str] = []
@@ -58,12 +59,25 @@ def _clean_text(value: Any, max_len: int) -> str:
         if unicodedata.category(ch) == "Cf":
             continue
         out.append(ch)
-    return re.sub(r"\s+", " ", "".join(out)).strip()[:max_len]
+    cleaned = re.sub(r"\s+", " ", "".join(out)).strip()
+    return cleaned if max_len is None else cleaned[:max_len]
+
+
+def _redact_clean_checked(value: Any, max_len: int, default: str = "") -> tuple[str, bool]:
+    # Scan raw un-truncated text first, sanitize without truncating, re-scan as defense-in-depth, then truncate.
+    raw_str = str(value or "")
+    had_secret = bool(_SECRET_LEAK_RE.search(raw_str))
+    raw_redacted = _SECRET_LEAK_RE.sub("[REDACTED]", raw_str)
+    sanitized = _clean_text(raw_redacted, None)
+    if _SECRET_LEAK_RE.search(sanitized):
+        had_secret = True
+    cleaned = _SECRET_LEAK_RE.sub("[REDACTED]", sanitized)[:max_len].strip()
+    return (cleaned if cleaned else default), had_secret
 
 
 def _redact_clean(value: Any, max_len: int, default: str = "") -> str:
-    cleaned = _SECRET_LEAK_RE.sub("[REDACTED]", _clean_text(value, max(max_len, 16384)))[:max_len].strip()
-    return cleaned if cleaned else default
+    cleaned, _ = _redact_clean_checked(value, max_len, default)
+    return cleaned
 
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -372,11 +386,11 @@ def build_payload(
                     for entry in raw_pins[:100]:
                         if not isinstance(entry, dict):
                             continue
-                        pid = _redact_clean(entry.get("id", ""), 120)
-                        title = _redact_clean(entry.get("title", ""), 240)
-                        detail = _redact_clean(entry.get("detail", ""), 260)
-                        sref = _redact_clean(entry.get("session_ref", ""), 120)
-                        if not pid or not title or any("[REDACTED]" in f for f in (pid, title, detail, sref)):
+                        pid, r1 = _redact_clean_checked(entry.get("id", ""), 120)
+                        title, r2 = _redact_clean_checked(entry.get("title", ""), 240)
+                        detail, r3 = _redact_clean_checked(entry.get("detail", ""), 260)
+                        sref, r4 = _redact_clean_checked(entry.get("session_ref", ""), 120)
+                        if not pid or not title or r1 or r2 or r3 or r4:
                             continue
                         pins.append(
                             {
@@ -416,7 +430,27 @@ def push_snapshot(
     body = json.dumps(payload).encode("utf-8")
     kg = keygate_url.strip()
     if kg:
+        if "\\" in kg or any(
+            ch.isspace()
+            or ord(ch) < 0x20
+            or ord(ch) == 0x7F
+            or (0x80 <= ord(ch) <= 0x9F)
+            or (0xE0000 <= ord(ch) <= 0xE007F)
+            or unicodedata.category(ch) == "Cf"
+            for ch in kg
+        ):
+            raise ValueError("OCC_KEYGATE_URL must not contain whitespace, backslash, control, or format characters")
+        if "?" in kg or "#" in kg:
+            raise ValueError("OCC_KEYGATE_URL must not contain query or fragment")
         parsed_kg = urllib.parse.urlparse(kg)
+        try:
+            kg_port = parsed_kg.port
+        except ValueError as exc:
+            raise ValueError("OCC_KEYGATE_URL contains an invalid port") from exc
+        if kg_port is not None and not (1 <= kg_port <= 65535):
+            raise ValueError("OCC_KEYGATE_URL contains an invalid port")
+        if "%" in (parsed_kg.hostname or ""):
+            raise ValueError("OCC_KEYGATE_URL must not contain IPv6 zone IDs")
         if parsed_kg.scheme != "http" or (parsed_kg.hostname or "") not in ("127.0.0.1", "localhost", "::1"):
             raise ValueError("OCC_KEYGATE_URL must use http:// targeting loopback only")
         if parsed_kg.username is not None or parsed_kg.password is not None or "@" in parsed_kg.netloc:
@@ -430,12 +464,35 @@ def push_snapshot(
             method="POST",
         )
     else:
-        parsed = urllib.parse.urlparse(hub_url)
-        is_loopback = (parsed.hostname or "") in ("127.0.0.1", "localhost", "::1")
+        raw_hub = hub_url.strip()
+        if "\\" in raw_hub or any(
+            ch.isspace()
+            or ord(ch) < 0x20
+            or ord(ch) == 0x7F
+            or (0x80 <= ord(ch) <= 0x9F)
+            or (0xE0000 <= ord(ch) <= 0xE007F)
+            or unicodedata.category(ch) == "Cf"
+            for ch in raw_hub
+        ):
+            raise ValueError("OCC_HUB_URL must not contain whitespace, backslash, control, or format characters")
+        if "?" in raw_hub or "#" in raw_hub:
+            raise ValueError("OCC_HUB_URL must not contain query or fragment")
+        parsed = urllib.parse.urlparse(raw_hub)
+        try:
+            hub_port = parsed.port
+        except ValueError as exc:
+            raise ValueError("OCC_HUB_URL contains an invalid port") from exc
+        if hub_port is not None and not (1 <= hub_port <= 65535):
+            raise ValueError("OCC_HUB_URL contains an invalid port")
+        if not parsed.hostname or "%" in parsed.hostname:
+            raise ValueError("OCC_HUB_URL must include a valid hostname without IPv6 zone IDs")
+        if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
+            raise ValueError("OCC_HUB_URL must not contain embedded credentials")
+        is_loopback = parsed.hostname in ("127.0.0.1", "localhost", "::1")
         if parsed.scheme != "https" and not (allow_insecure_loopback and is_loopback and parsed.scheme == "http"):
             raise ValueError("OCC_HUB_URL must use https:// to protect host Bearer API key")
         req = urllib.request.Request(
-            f"{hub_url.rstrip('/')}/api/v1/ingest",
+            f"{raw_hub.rstrip('/')}/api/v1/ingest",
             data=body,
             headers={
                 "Authorization": f"Bearer {api_key}",

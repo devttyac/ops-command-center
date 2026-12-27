@@ -20,7 +20,7 @@ def _validate_service_url(raw: str, env_var: str) -> str:
     url = raw.strip().rstrip("/")
     if not url:
         return ""
-    if any(
+    if "\\" in url or any(
         ch.isspace()
         or ord(ch) < 0x20
         or ord(ch) == 0x7F
@@ -29,23 +29,26 @@ def _validate_service_url(raw: str, env_var: str) -> str:
         or unicodedata.category(ch) == "Cf"
         for ch in url
     ):
-        raise ValueError(f"{env_var} must not contain whitespace, control, or format characters")
+        raise ValueError(f"{env_var} must not contain whitespace, backslash, control, or format characters")
     if "?" in url or "#" in url:
         raise ValueError(f"{env_var} must not contain query or fragment")
     parsed = urllib.parse.urlparse(url)
     try:
-        _ = parsed.port
+        port = parsed.port
     except ValueError as exc:
         raise ValueError(f"{env_var} contains an invalid port") from exc
+    if port is not None and not (1 <= port <= 65535):
+        raise ValueError(f"{env_var} contains an invalid port")
     if (
         not parsed.hostname
+        or "%" in parsed.hostname
         or parsed.username is not None
         or parsed.password is not None
         or "@" in parsed.netloc
         or parsed.query
         or parsed.fragment
     ):
-        raise ValueError(f"{env_var} must be a valid URL without credentials, query, or fragment")
+        raise ValueError(f"{env_var} must be a valid URL without credentials, query, fragment, or IPv6 zone ID")
     host = parsed.hostname.lower()
     if parsed.scheme == "https":
         return url

@@ -16,6 +16,7 @@ import http.server
 import ipaddress
 import json
 import os
+import re
 import socket
 import socketserver
 import ssl
@@ -49,11 +50,13 @@ def secret_variants(secret: str) -> list[bytes]:
     if not secret:
         return []
     raw = secret.encode("utf-8")
+    quoted = urllib.parse.quote(secret, safe="")
+    quoted_lower_hex = re.sub(r"%[0-9A-F]{2}", lambda m: m.group(0).lower(), quoted)
     variants = {
         raw,
         json.dumps(secret)[1:-1].encode("utf-8"),
-        urllib.parse.quote(secret, safe="").encode("utf-8"),
-        urllib.parse.quote(secret, safe="").lower().encode("utf-8"),
+        quoted.encode("utf-8"),
+        quoted_lower_hex.encode("utf-8"),
         base64.b64encode(raw),
         base64.urlsafe_b64encode(raw).rstrip(b"="),
     }
@@ -98,6 +101,8 @@ def _read_key_file(key_dir: Path, filename: str, *, require_strict_perms: bool =
 def resolve_and_validate_upstream_url(raw_url: str, *, allow_tailscale_cgnat: bool = True) -> tuple[str, str]:
     """Validate strict https:// upstream once and return (url, pinned_ip) to prevent DNS rebinding."""
     url = raw_url.strip()
+    if "\\" in url:
+        raise ValueError("Upstream URL must not contain backslashes")
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme != "https" or not parsed.hostname:
         raise ValueError("Upstream URL must use https:// with a valid hostname")
@@ -129,6 +134,14 @@ def resolve_and_validate_upstream_url(raw_url: str, *, allow_tailscale_cgnat: bo
         return str(ip_obj)
 
     try:
+        raw_port = parsed.port
+    except ValueError as exc:
+        raise ValueError("Invalid upstream port") from exc
+    if raw_port is not None and not (1 <= raw_port <= 65535):
+        raise ValueError("Invalid upstream port")
+    port = 443 if raw_port is None else raw_port
+
+    try:
         literal = ipaddress.ip_address(host)
     except ValueError:
         literal = None
@@ -140,11 +153,6 @@ def resolve_and_validate_upstream_url(raw_url: str, *, allow_tailscale_cgnat: bo
             raise ValueError("Non-canonical IPv4 host rejected")
     except OSError:
         pass
-
-    try:
-        port = parsed.port or 443
-    except ValueError as exc:
-        raise ValueError("Invalid upstream port") from exc
 
     infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     if not infos:

@@ -181,7 +181,7 @@ def test_refresh_on_demand_skips_push_only_and_blocks_ssrf(tmp_path: Path) -> No
     create_app(cfg)
     conn = connect_db(cfg.db_path)
     try:
-        enroll_host(conn, HostEnrollIn(host_id="mini", display_name="Mac Mini", host_class="intermittent"))
+        enroll_host(conn, HostEnrollIn(host_id="workstation-b", display_name="Workstation B", host_class="intermittent"))
         conn.execute(
             "INSERT INTO hosts (host_id, display_name, host_class, capabilities_json, api_key_hash, refresh_url, heartbeat_ttl_minutes, enabled, created_at) "
             "VALUES ('evil','Evil','intermittent','[]','h','http://127.0.0.1:4197/v1/slack/post',60,1,'2026-12-26T00:00:00Z')"
@@ -189,7 +189,7 @@ def test_refresh_on_demand_skips_push_only_and_blocks_ssrf(tmp_path: Path) -> No
         conn.commit()
         res = asyncio.run(refresh_on_demand(conn, cfg, actor="admin", channel="web"))
         by_id = {r["host_id"]: r["status"] for r in res["poll_results"]}
-        assert by_id["mini"] == "skipped"
+        assert by_id["workstation-b"] == "skipped"
         assert by_id["evil"] == "blocked_ssrf"
     finally:
         conn.close()
@@ -611,18 +611,20 @@ def test_slack_and_telegram_reject_http_200_ok_false_and_bad_json(tmp_path: Path
         res = send_telegram_digest(cfg, summary)
         assert res == {"sent": False, "status_code": 200, "detail": "Forbidden: bot was blocked"}
 
-        responses["/v1/telegram/send"] = (200, b'{"ok":false,"description":"leak 123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890"}')
+        tg_fake_tok = "123456789" + ":" + "ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890"
+        tg_fake_enc = "123456789" + "%3A" + "ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890"
+        responses["/v1/telegram/send"] = (200, json.dumps({"ok": False, "description": f"leak {tg_fake_tok}"}).encode())
         assert send_telegram_digest(cfg, summary) == {"sent": False, "status_code": 200, "detail": "telegram api error"}
 
         responses["/v1/telegram/send"] = (
             200,
-            b'{"ok":false,"description":"error https://api.telegram.org/bot123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890/sendMessage"}',
+            json.dumps({"ok": False, "description": f"error https://api.telegram.org/bot{tg_fake_tok}/sendMessage"}).encode(),
         )
         assert send_telegram_digest(cfg, summary) == {"sent": False, "status_code": 200, "detail": "telegram api error"}
 
         responses["/v1/telegram/send"] = (
             200,
-            b'{"ok":false,"description":"error bot123456789%3AABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890"}',
+            json.dumps({"ok": False, "description": f"error bot{tg_fake_enc}"}).encode(),
         )
         assert send_telegram_digest(cfg, summary) == {"sent": False, "status_code": 200, "detail": "telegram api error"}
 

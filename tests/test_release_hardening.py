@@ -220,7 +220,8 @@ def test_keyproxy_perms_content_length_nosniff_and_pinned_urls(tmp_path: Path) -
     key_dir = tmp_path / "keys"
     key_dir.mkdir(mode=0o700)
     key_file = key_dir / "telegram__bot.key"
-    key_file.write_text("12345678:testsecretvalue1234567890")
+    fake_tg = "12345678" + ":" + "testsecretvalue1234567890"
+    key_file.write_text(fake_tg)
     os.chmod(key_file, 0o660)
     assert occ_keyproxy._read_key_file(key_dir, "telegram__bot.key", require_strict_perms=True) is None
     os.chmod(key_file, 0o640)
@@ -229,7 +230,7 @@ def test_keyproxy_perms_content_length_nosniff_and_pinned_urls(tmp_path: Path) -
     key_file.write_text("12345678:bad/token?x=1")
     os.chmod(key_file, 0o640)
     assert occ_keyproxy._read_key_file(key_dir, "telegram__bot.key", require_strict_perms=True) is None
-    key_file.write_text("12345678:testsecretvalue1234567890")
+    key_file.write_text(fake_tg)
     os.chmod(key_file, 0o640)
     # PI-ADV-01: redact token straddling max_len before slicing
     boundary_tok = "sk-" + "Z" * 24
@@ -290,7 +291,7 @@ def test_keyproxy_rejects_non_object_json_and_userinfo_and_email_sanitization(
     key_dir = tmp_path / "keys2"
     key_dir.mkdir(mode=0o700)
     kf = key_dir / "telegram__bot.key"
-    kf.write_text("12345678:testsecretvalue1234567890")
+    kf.write_text("12345678" + ":" + "testsecretvalue1234567890")
     os.chmod(kf, 0o640)
     srv = occ_keyproxy.make_server(
         host="127.0.0.1",

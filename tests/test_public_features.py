@@ -223,7 +223,7 @@ def test_content_push_api_auth_capability_and_secret_rejection(tmp_path: Path) -
 
 def test_scheduler_tick_timezone_and_idempotency(tmp_path: Path) -> None:
     cfg = _make_settings(tmp_path)
-    cfg.timezone = "Asia/Singapore"
+    cfg.timezone = "Asia/Tokyo"
     cfg.digest_time = "08:00"
     cfg.housekeeping_time = "03:30"
     cfg.feed_poll_minutes = 60
@@ -243,7 +243,7 @@ def test_scheduler_tick_timezone_and_idempotency(tmp_path: Path) -> None:
         calls.append("feeds")
         return {"polled": 0, "succeeded": 0, "failed": 0}
 
-    # 2026-12-27 00:05 UTC == 2026-12-27 08:05 SGT -> both housekeeping (03:30) and digest (08:00) due
+    # 2026-12-27 00:05 UTC == 2026-12-27 09:05 JST -> both housekeeping (03:30) and digest (08:00) due
     t1 = dt.datetime(2026, 12, 27, 0, 5, tzinfo=dt.timezone.utc)
     out1 = run_scheduler_tick(cfg, now_utc=t1, digest_fn=fake_digest, housekeeping_fn=fake_hk, feed_poll_fn=fake_feeds)
     assert set(out1["ran"].keys()) == {"housekeeping", "digest", "rss_feeds"}
@@ -475,3 +475,155 @@ def test_remediation_regressions_xxe_regex_caps_pins_and_urls(tmp_path: Path) ->
         occ_cli._add_local_pin(tmp_path / "cli-pins.json", f"bad {fake_sk}", "", "")
     added = occ_cli._add_local_pin(tmp_path / "cli-pins.json", "Check\x1b[32m\u200b rollout", "", "")
     assert added["title"] == "Check rollout"
+
+
+def test_conformance_url_port_redaction_and_scanner_regressions(tmp_path: Path) -> None:
+    import argparse
+
+    from collector import host_collector, occ_cli
+    from hub.config import _validate_service_url
+    from hub.models import resolve_and_validate_safe_https_url
+    from proxy import occ_host_keygate, occ_keyproxy
+    from scripts import channel_setup, check_static_leaks
+
+    # 1. DCV-HYG-01: IP-literal malformed/zero ports and :0 host ports rejected across all 4 HTTPS validators
+    bad_https_urls = [
+        "https://1.1.1.1:99999/",
+        "https://1.1.1.1:abc/",
+        "https://1.1.1.1:0/",
+        "https://example.com:0/",
+    ]
+    for validator in (
+        resolve_and_validate_safe_https_url,
+        occ_keyproxy._resolve_and_validate_https_url,
+        occ_host_keygate.resolve_and_validate_upstream_url,
+        channel_setup.resolve_public_https,
+    ):
+        for bad_url in bad_https_urls:
+            with pytest.raises(ValueError):
+                validator(bad_url)
+
+    # 2. DCV-HYG-02: _validate_service_url, push_snapshot, and occ_cli._push_content reject :0, :99999, :abc, % zone IDs
+    for bad_svc in (
+        "http://127.0.0.1:0/v1/ingest",
+        "http://127.0.0.1:99999/v1/ingest",
+        "http://127.0.0.1:abc/v1/ingest",
+        "http://[::1%25lo0]:4197/v1/ingest",
+    ):
+        with pytest.raises(ValueError):
+            _validate_service_url(bad_svc, "TEST_SVC_URL")
+        with pytest.raises(ValueError):
+            host_collector.push_snapshot(
+                "https://ops.example.com",
+                "k",
+                {"host_id": "ws1"},
+                keygate_url=bad_svc,
+            )
+
+    for bad_hub in (
+        "https://ops.example.com:0",
+        "https://ops.example.com:99999",
+        "https://ops.example.com:abc",
+        "https://[2001:db8::1%25eth0]",
+    ):
+        with pytest.raises(ValueError):
+            host_collector.push_snapshot(bad_hub, "k", {"host_id": "ws1"})
+
+    orig_env = occ_cli.os.environ.get("OCC_HOST_API_KEY")
+    occ_cli.os.environ["OCC_HOST_API_KEY"] = "test-placeholder-key"
+    try:
+        for bad_hub in (
+            "https://ops.example.com:0",
+            "https://ops.example.com:99999",
+            "https://ops.example.com:abc",
+            "https://[2001:db8::1%25eth0]",
+        ):
+            ns = argparse.Namespace(
+                hub_url=bad_hub,
+                host_id="ws1",
+                allow_insecure_loopback=False,
+                body="ok",
+                body_file="",
+                kind="news",
+                title="t",
+                category="",
+                excerpt="",
+                why="",
+                source_name="",
+                source_url="",
+            )
+            with pytest.raises(SystemExit):
+                occ_cli._push_content(ns)
+    finally:
+        if orig_env is None:
+            occ_cli.os.environ.pop("OCC_HOST_API_KEY", None)
+        else:
+            occ_cli.os.environ["OCC_HOST_API_KEY"] = orig_env
+
+    # 3. DCV-HYG-03: _redact_clean scans raw un-truncated text before truncating
+    fake_sk = "sk-" + ("Z9y8" * 6)
+    huge_prefix = "a" * 20000 + " "
+    assert fake_sk not in host_collector._redact_clean(huge_prefix + fake_sk, 20050)
+    assert "[REDACTED]" in host_collector._redact_clean(huge_prefix + fake_sk, 20050)
+    # Secret split right across the final max_len boundary is still redacted before slicing
+    boundary_str = ("b" * 10) + " " + fake_sk
+    boundary_out = host_collector._redact_clean(boundary_str, 18)
+    assert "sk-" not in boundary_out
+    assert boundary_out.startswith("bbbbbbbbbb [REDACT")
+
+    # 4. DCV-SAN-01: legacy_scheduler_ref catches underscore-joined tokens
+    legacy_rx = dict(check_static_leaks.COMPILED)["legacy_scheduler_ref"]
+    assert legacy_rx.search("as" + "of_spool") is not None
+    assert legacy_rx.search("events_spool") is None
+
+    # 5. CR-001 / PI-ADV-10: ProjectItem._clean_artifacts does not pre-slice before secret scan
+    from hub.models import ProjectItem
+
+    with pytest.raises(ValueError, match="secret-like"):
+        ProjectItem(id="p1", title="T", artifacts=[("\u200b" * 1006) + fake_sk])
+
+    # 6. PI-ADV-01..04: bot-prefixed / %3a Telegram tokens, ASIA AWS keys, underscore-joined tokens
+    fake_tg_bot = "bot" + "123456" + ":" + ("AbCdEf" * 4)
+    fake_tg_enc = "1234567" + "%3a" + ("GhIjKl" * 4)
+    fake_aws_sts = "ASIA" + ("0123456789ABCDEF")
+    for sample in (fake_tg_bot, fake_tg_enc, fake_aws_sts, "x_" + fake_aws_sts):
+        assert host_collector._SECRET_LEAK_RE.search(sample) is not None, sample
+        assert occ_cli._SECRET_LEAK_RE.search(sample) is not None, sample
+    assert dict(check_static_leaks.COMPILED)["secret_telegram_bot_token"].search(fake_tg_bot) is not None
+    assert dict(check_static_leaks.COMPILED)["secret_aws_access_key"].search("x_" + fake_aws_sts) is not None
+
+    # 7. PI-ADV-05..07: percent-encoding redaction preserves mixed-case secret body
+    mixed_secret = "AbC:DeF:GhI"
+    mixed_lower_hex = "AbC%3aDeF%3aGhI"
+    assert mixed_lower_hex.encode("utf-8") in occ_keyproxy.secret_variants(mixed_secret)
+    assert mixed_lower_hex.encode("utf-8") in occ_host_keygate.secret_variants(mixed_secret)
+    assert channel_setup.redact_text(f"err {mixed_lower_hex}", mixed_secret) == "err [REDACTED]"
+
+    # 8. PI-ADV-08, PI-ADV-09, PI-ADV-12: backslash, empty host, userinfo/@, query/fragment rejected
+    for bad_u in (
+        "https://evil.example\\@good.example",
+        "https:///missing-host",
+        "https://user:pass@ops.example.com",
+        "https://ops.example.com?q=1",
+    ):
+        with pytest.raises(ValueError):
+            _validate_service_url(bad_u, "TEST_SVC_URL")
+        with pytest.raises(ValueError):
+            host_collector.push_snapshot(bad_u, "k", {"host_id": "ws1"})
+    for bad_https_bs in ("https://example.com\\path",):
+        for validator in (
+            resolve_and_validate_safe_https_url,
+            occ_keyproxy._resolve_and_validate_https_url,
+            occ_host_keygate.resolve_and_validate_upstream_url,
+            channel_setup.resolve_public_https,
+        ):
+            with pytest.raises(ValueError):
+                validator(bad_https_bs)
+
+    # 9. PI-ADV-11: pending_pins drops secret even when [REDACTED] would truncate at max_len
+    pin_path = tmp_path / "pins-boundary.json"
+    pin_path.write_text(
+        json.dumps([{"id": "p-bound", "title": ("x" * 236) + " " + fake_sk, "detail": "", "session_ref": ""}]),
+        encoding="utf-8",
+    )
+    assert host_collector.build_payload(host_id="ws1", sequence_no=1, repos=[], pins_file=pin_path)["pending_pins"] == []
