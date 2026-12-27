@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block title %}Admin Hosts &amp; MFA — Ops Command Center{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div class="page-head-left">
+    <a class="btn btn-sm" href="/">← Back to Overview</a>
+    <h1 class="page-title">Hosts &amp; MFA</h1>
+  </div>
+  <span class="stat-pill"><strong>{{ hosts|length }}</strong> Enrolled</span>
+</div>
+
+{% if issued_key %}
+<div class="card">
+  <h2>One-Time Host API Key ({{ issued_host }})</h2>
+  <p class="muted">Copy this now — only its SHA-256 hash is stored. Clear your clipboard history after saving.</p>
+  <div class="copy-row">
+    <div class="mono code-pill break-all" id="issued-key-val">{{ issued_key }}</div>
+    <button type="button" class="btn btn-sm" data-copy-target="issued-key-val">Copy Key</button>
+  </div>
+</div>
+{% endif %}
+
+{% if mfa_recovery_codes %}
+<div class="card">
+  <h2>New Authenticator QR &amp; Recovery Codes</h2>
+  <p><strong>Step 1 — Scan this QR code</strong> in your authenticator app (old authenticator &amp; recovery codes are now invalid):</p>
+  <div class="qr-wrap">
+    <img class="qr-img" src="{{ mfa_qr_data_uri }}" alt="New TOTP Authenticator QR code">
+  </div>
+  <p class="muted">Or enter this secret manually:</p>
+  <div class="copy-row">
+    <div id="mfa-secret-val" class="code-pill mono">{{ mfa_totp_secret }}</div>
+    <button type="button" class="btn btn-sm" data-copy-target="mfa-secret-val">Copy Secret</button>
+  </div>
+  <p class="muted mono break-all">{{ mfa_totp_uri }}</p>
+  <div class="section-head mt-12">
+    <p><strong>Step 2 — Save these 10 new single-use recovery codes</strong> (shown once):</p>
+    <button type="button" class="btn btn-sm" data-copy-join="mfa-recovery-grid">Copy All Codes</button>
+  </div>
+  <div class="code-grid" id="mfa-recovery-grid">
+    {% for code in mfa_recovery_codes %}
+    <div class="code-pill mono">{{ code }}</div>
+    {% endfor %}
+  </div>
+  <p class="muted"><strong>Step 3:</strong> Clear your clipboard history after copying, then test a 6-digit code in the box below before logging out.</p>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Security &amp; Authenticator (MFA)</h2>
+  <div class="grid">
+    <form method="post" action="/admin/mfa/verify">
+      <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+      <label>Test current 6-digit authenticator code <input type="text" name="mfa_code" inputmode="numeric" maxlength="12" placeholder="123456" required autocomplete="one-time-code"></label>
+      <button type="submit" class="btn btn-primary" data-loading-label="Verifying…">Verify 6-Digit Code</button>
+    </form>
+    <form method="post" action="/admin/mfa/reset" data-confirm-title="Reset Authenticator &amp; Recovery Codes" data-confirm-message="This immediately invalidates your current authenticator app, all 10 existing recovery codes, and signs out all other sessions. Continue?">
+      <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+      <label>Current password (to re-pair authenticator &amp; rotate recovery codes) <input type="password" name="current_password" required autocomplete="current-password"></label>
+      <button type="submit" class="btn btn-danger" data-loading-label="Resetting…">Reset MFA &amp; Show QR</button>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Enroll New Host</h2>
+  <form method="post" action="/admin/hosts">
+    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+    <div class="grid">
+      <label>Host ID <input type="text" name="host_id" required placeholder="workstation-01"></label>
+      <label>Display Name <input type="text" name="display_name" required placeholder="Primary Workstation"></label>
+      <label>Host Class
+        <select name="host_class">
+          <option value="intermittent">intermittent (laptop/workstation — no offline alerts)</option>
+          <option value="always_on">always_on (server / always-on host)</option>
+        </select>
+      </label>
+      <label>Capabilities (comma-separated) <input type="text" name="capabilities" value="projects,agents,git,checkpoints,content"></label>
+    </div>
+    <button type="submit" class="btn btn-primary" data-loading-label="Enrolling…">Enroll Host &amp; Mint Key</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Enrolled Hosts ({{ hosts|length }})</h2>
+  {% for h in hosts %}
+  <div class="row">
+    <div>
+      <strong>{{ h.display_name }}</strong> <span class="mono muted">({{ h.host_id }})</span>
+      <span class="badge">{{ h.host_class }}</span>
+      <span class="badge {{ 'badge-ok' if h.enabled else 'badge-bad' }}">{{ 'active' if h.enabled else 'revoked' }}</span>
+      <div class="muted">seq={{ h.last_sequence_no }} · last_seen={{ h.last_seen_at or 'never' }}</div>
+    </div>
+    <div class="kcard-actions">
+      <form method="post" action="/admin/hosts/{{ h.host_id }}/rotate" class="inline-form" data-confirm-title="Rotate Host API Key" data-confirm-message="Rotating the key for {{ h.display_name }} immediately invalidates its current API key until the host keygate is updated. Continue?">
+        <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+        <button type="submit" class="btn btn-sm" data-loading-label="Rotating…">Rotate Key</button>
+      </form>
+      {% if h.enabled %}
+      <form method="post" action="/admin/hosts/{{ h.host_id }}/revoke" class="inline-form" data-confirm-title="Revoke Host" data-confirm-message="Revoking {{ h.display_name }} immediately stops accepting snapshots from this host and hides its active items. Continue?">
+        <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+        <button type="submit" class="btn btn-sm btn-danger" data-loading-label="Revoking…">Revoke</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+  {% else %}
+  <p class="muted">No hosts enrolled.</p>
+  {% endfor %}
+</div>
+{% endblock %}

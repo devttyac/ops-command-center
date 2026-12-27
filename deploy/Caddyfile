@@ -1,0 +1,4 @@
+{$OCC_DOMAIN:localhost} {
+    encode zstd gzip
+    reverse_proxy ops-hub:8440
+}

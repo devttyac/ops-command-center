@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 360" width="840" height="360" role="img" aria-label="Ops Command Center three-zone architecture diagram (dark theme)">
+  <title>Ops Command Center Architecture — Dark</title>
+  <defs>
+    <style>
+      .bg { fill: #0a1612; }
+      .zone { fill: #10241d; stroke: #1e4235; stroke-width: 1.5; rx: 12; }
+      .zone-core { fill: #122a22; stroke: #34d399; stroke-width: 1.75; rx: 12; }
+      .card { fill: #0d1d17; stroke: #285645; stroke-width: 1.25; rx: 8; }
+      .card-accent { fill: #163329; stroke: #34d399; stroke-width: 1.25; rx: 8; }
+      .card-pink { fill: #281722; stroke: #f472b6; stroke-width: 1.25; rx: 8; }
+      .label-zone { font: 700 11px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #6ee7b7; letter-spacing: 0.08em; }
+      .title { font: 700 13px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #e6f4ee; }
+      .sub { font: 400 11px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #9ec2b3; }
+      .mono { font: 600 10px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #6ee7b7; }
+      .mono-pink { font: 600 10px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #f9a8d4; }
+      .pill { fill: #133026; stroke: #2f7058; stroke-width: 1; rx: 9; }
+      .pill-pink { fill: #3a1d2e; stroke: #be185d; stroke-width: 1; rx: 9; }
+      .conn { fill: none; stroke: #34d399; stroke-width: 1.75; }
+      .flow { fill: none; stroke: #6ee7b7; stroke-width: 1.75; stroke-dasharray: 6 5; animation: occ-pulse 1.8s linear infinite; }
+      .boundary { fill: none; stroke: #34d399; stroke-width: 1.25; stroke-dasharray: 5 4; opacity: 0.6; }
+      .caption { font: 500 10.5px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #8fb5a5; }
+      @keyframes occ-pulse { to { stroke-dashoffset: -22; } }
+      @media (prefers-reduced-motion: reduce) { .flow { animation: none; } }
+    </style>
+    <marker id="arrow-dark" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#34d399"/>
+    </marker>
+  </defs>
+
+  <rect class="bg" width="840" height="360" rx="14"/>
+
+  <text x="24" y="28" class="title" style="font-size:14px">Ops Command Center — Three-Zone Runtime &amp; Credential Isolation</text>
+  <text x="24" y="45" class="caption">Read-only containers, loopback-only secret proxies, and zero bot tokens in the web hub environment</text>
+
+  <!-- Zone 1: Inputs -->
+  <rect class="zone" x="20" y="62" width="224" height="254" rx="12"/>
+  <text x="34" y="84" class="label-zone">ZONE 1 · INPUTS</text>
+
+  <rect class="card" x="34" y="98" width="196" height="62" rx="8"/>
+  <text x="46" y="118" class="title">Remote Workstations</text>
+  <text x="46" y="134" class="sub">host_collector.py &amp; occ_cli.py</text>
+  <text x="46" y="150" class="mono">Bearer key / occ-host-keygate</text>
+
+  <rect class="card" x="34" y="172" width="196" height="58" rx="8"/>
+  <text x="46" y="192" class="title">RSS &amp; Atom Feeds</text>
+  <text x="46" y="208" class="sub">Public HTTPS, pinned-IP SSRF</text>
+  <text x="46" y="222" class="mono">1 MiB cap · XXE blocked</text>
+
+  <rect class="card" x="34" y="242" width="196" height="58" rx="8"/>
+  <text x="46" y="262" class="title">Markdown Folders</text>
+  <text x="46" y="278" class="sub">data/content/ read-only mount</text>
+  <text x="46" y="292" class="mono">news · concepts · briefings</text>
+
+  <!-- Zone 2: Core Docker Stack -->
+  <rect class="zone-core" x="282" y="62" width="276" height="254" rx="12"/>
+  <text x="296" y="84" class="label-zone">ZONE 2 · HARDENED COMPOSE STACK</text>
+
+  <rect class="card-accent" x="296" y="98" width="248" height="44" rx="8"/>
+  <text x="308" y="117" class="title" style="font-size:12.5px">Optional Caddy TLS (:80/:443)</text>
+  <text x="308" y="133" class="sub">Profile: https · Auto-TLS reverse proxy</text>
+
+  <rect class="card" x="296" y="152" width="248" height="82" rx="8"/>
+  <text x="308" y="172" class="title" style="font-size:12.5px">ops-hub (FastAPI + Jinja2 PWA)</text>
+  <text x="308" y="188" class="sub" style="font-size:10.5px">TOTP MFA · read_only · cap_drop: ALL</text>
+  <rect class="pill" x="308" y="200" width="106" height="22" rx="9"/>
+  <text x="361" y="215" class="mono" text-anchor="middle">SQLite · 14 tbls</text>
+  <rect class="pill" x="422" y="200" width="110" height="22" rx="9"/>
+  <text x="477" y="215" class="mono" text-anchor="middle">SHA-256 audit</text>
+
+  <rect class="card" x="296" y="244" width="248" height="58" rx="8"/>
+  <text x="308" y="264" class="title">occ-scheduler (Built-In Cron)</text>
+  <text x="308" y="280" class="sub">Digest · Housekeeping · RSS poll (OCC_TZ)</text>
+  <text x="308" y="294" class="mono">shared netns · idempotent runs</text>
+
+  <!-- Zone 3: Secret Proxy & Channels -->
+  <rect class="zone" x="596" y="62" width="224" height="254" rx="12"/>
+  <text x="610" y="84" class="label-zone">ZONE 3 · EGRESS &amp; CHANNELS</text>
+
+  <rect class="card-pink" x="610" y="98" width="196" height="86" rx="8"/>
+  <text x="622" y="118" class="title">occ-keyproxy (UID 1001)</text>
+  <text x="622" y="134" class="sub">127.0.0.1:4197 · No Origin</text>
+  <text x="622" y="150" class="sub">Reads data/keyproxy/:ro</text>
+  <rect class="pill-pink" x="622" y="157" width="172" height="19" rx="9"/>
+  <text x="708" y="170" class="mono-pink" text-anchor="middle">Hidden from ops-hub env</text>
+
+  <rect class="card" x="610" y="198" width="196" height="104" rx="8"/>
+  <text x="622" y="218" class="title">Outbound Digests &amp; Alerts</text>
+  <text x="622" y="236" class="sub">• Slack Bot API (1-way digest)</text>
+  <text x="622" y="253" class="sub">• Telegram Bot API (1-way digest)</text>
+  <text x="622" y="270" class="sub">• Alerts HTTPS webhook</text>
+  <text x="622" y="287" class="sub">• Optional SMTP / mail-keygate</text>
+
+  <!-- Connectors -->
+  <path class="conn" d="M 230 129 L 294 180" marker-end="url(#arrow-dark)"/>
+  <path class="flow" d="M 230 129 L 294 180"/>
+  <path class="conn" d="M 230 201 L 294 201" marker-end="url(#arrow-dark)"/>
+  <path class="conn" d="M 230 271 L 294 220" marker-end="url(#arrow-dark)"/>
+
+  <path class="conn" d="M 544 188 L 608 141" marker-end="url(#arrow-dark)"/>
+  <path class="flow" d="M 544 188 L 608 141"/>
+  <path class="conn" d="M 708 184 L 708 196" marker-end="url(#arrow-dark)"/>
+
+  <!-- Footer legend -->
+  <line class="boundary" x1="20" y1="331" x2="820" y2="331"/>
+  <text x="24" y="347" class="caption">Browser / PWA accesses :8440 via TOTP MFA cookie · Optional 2-way Slack &amp; Telegram webhooks verify HMAC / secret tokens</text>
+</svg>

@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}{{ status_code }} — Ops Command Center{% endblock %}
+{% block content %}
+<div class="card auth-box">
+  <div class="kcard-tags">
+    <span class="badge badge-bad">HTTP {{ status_code }}</span>
+  </div>
+  <h1 class="page-title mt-12">{{ error_title }}</h1>
+  <p class="muted mt-12">{{ error_detail }}</p>
+  <div class="kcard-actions mt-12">
+    <a class="btn btn-primary" href="/">← Back to Overview</a>
+    <a class="btn" href="/login">Sign In</a>
+  </div>
+</div>
+{% endblock %}

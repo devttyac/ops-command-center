@@ -1,0 +1,7 @@
+[Unit]
+Description=Ops Command Center Host Snapshot Collector
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -B %h/.local/libexec/ops-cc/host_collector.py
+NoNewPrivileges=true

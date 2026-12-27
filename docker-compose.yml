@@ -1,0 +1,260 @@
+services:
+  ops-hub:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        OCC_UID: "${OCC_UID:-1000}"
+        OCC_GID: "${OCC_GID:-1000}"
+        OCC_PROXY_UID: "${OCC_PROXY_UID:-1001}"
+        OCC_PROXY_GID: "${OCC_PROXY_GID:-1001}"
+    image: "${OCC_IMAGE:-ghcr.io/devttyac/ops-command-center:latest}"
+    pull_policy: "${OCC_PULL_POLICY:-missing}"
+    user: "${OCC_UID:-1000}:${OCC_GID:-1000}"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:noexec,nosuid,nodev,size=32m
+    pids_limit: 128
+    mem_limit: 512m
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    ports:
+      - "${OCC_BIND_IP:-127.0.0.1}:${OCC_PORT:-8440}:8440"
+    env_file:
+      - path: "${OCC_ENV_FILE:-./.env}"
+        required: false
+    environment:
+      CREDENTIALS_DIRECTORY: /run/secrets/occ
+      OCC_DATA_DIR: /var/lib/ops-cc
+      OCC_DB_PATH: /var/lib/ops-cc/ops_command_center.db
+      OCC_BACKUP_DIR: /var/lib/ops-cc/backups
+      OCC_CONTENT_DIR: /data/content
+      OCC_KEYPROXY_URL: http://127.0.0.1:4197
+      OCC_FORWARDED_ALLOW_IPS: "${OCC_FORWARDED_ALLOW_IPS:-127.0.0.1}"
+    volumes:
+      - "${OCC_HOST_DATA_DIR:-./data/hub}:/var/lib/ops-cc"
+      - "${OCC_HOST_CREDS_DIR:-./data/creds}:/run/secrets/occ:ro"
+      - "${OCC_HOST_CONTENT_DIR:-./data/content}:/data/content:ro"
+    healthcheck:
+      test:
+        - CMD
+        - /opt/venv/bin/python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8440/api/v1/health', timeout=3).read()"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  occ-keyproxy:
+    image: "${OCC_IMAGE:-ghcr.io/devttyac/ops-command-center:latest}"
+    pull_policy: "${OCC_PULL_POLICY:-missing}"
+    user: "${OCC_PROXY_UID:-1001}:${OCC_PROXY_GID:-1001}"
+    network_mode: "service:ops-hub"
+    depends_on:
+      ops-hub:
+        condition: service_healthy
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:noexec,nosuid,nodev,size=8m
+    pids_limit: 64
+    mem_limit: 128m
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    command:
+      - /opt/venv/bin/python
+      - -I
+      - -B
+      - /app/proxy/occ_keyproxy.py
+    environment:
+      OCC_KEYPROXY_HOST: "127.0.0.1"
+      OCC_KEYPROXY_PORT: "4197"
+      OCC_KEYPROXY_KEY_DIR: /etc/occ-keyproxy
+    volumes:
+      - "${OCC_HOST_KEYPROXY_DIR:-./data/keyproxy}:/etc/occ-keyproxy:ro"
+    healthcheck:
+      test:
+        - CMD
+        - /opt/venv/bin/python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4197/health', timeout=3).read()"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+  occ-scheduler:
+    image: "${OCC_IMAGE:-ghcr.io/devttyac/ops-command-center:latest}"
+    pull_policy: "${OCC_PULL_POLICY:-missing}"
+    user: "${OCC_UID:-1000}:${OCC_GID:-1000}"
+    network_mode: "service:ops-hub"
+    depends_on:
+      ops-hub:
+        condition: service_healthy
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:noexec,nosuid,nodev,size=16m
+    pids_limit: 64
+    mem_limit: 256m
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    command:
+      - /opt/venv/bin/python
+      - -m
+      - hub.scheduler
+    env_file:
+      - path: "${OCC_ENV_FILE:-./.env}"
+        required: false
+    environment:
+      CREDENTIALS_DIRECTORY: /run/secrets/occ
+      OCC_DATA_DIR: /var/lib/ops-cc
+      OCC_DB_PATH: /var/lib/ops-cc/ops_command_center.db
+      OCC_BACKUP_DIR: /var/lib/ops-cc/backups
+      OCC_CONTENT_DIR: /data/content
+      OCC_KEYPROXY_URL: http://127.0.0.1:4197
+    volumes:
+      - "${OCC_HOST_DATA_DIR:-./data/hub}:/var/lib/ops-cc"
+      - "${OCC_HOST_CREDS_DIR:-./data/creds}:/run/secrets/occ:ro"
+      - "${OCC_HOST_CONTENT_DIR:-./data/content}:/data/content:ro"
+    healthcheck:
+      disable: true
+
+  caddy:
+    image: caddy:2.9-alpine@sha256:b4e3952384eb9524a887633ce65c752dd7c71314d2c2acf98cd5c715aaa534f0
+    profiles:
+      - https
+    depends_on:
+      ops-hub:
+        condition: service_healthy
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    mem_limit: 256m
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      OCC_DOMAIN: "${OCC_DOMAIN:-localhost}"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  ops-digest:
+    image: "${OCC_IMAGE:-ghcr.io/devttyac/ops-command-center:latest}"
+    pull_policy: "${OCC_PULL_POLICY:-missing}"
+    profiles:
+      - digest
+    user: "${OCC_UID:-1000}:${OCC_GID:-1000}"
+    network_mode: "service:ops-hub"
+    depends_on:
+      ops-hub:
+        condition: service_healthy
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:noexec,nosuid,nodev,size=16m
+    pids_limit: 64
+    mem_limit: 256m
+    restart: "no"
+    command:
+      - /opt/venv/bin/python
+      - -m
+      - hub.digest_runner
+    env_file:
+      - path: "${OCC_ENV_FILE:-./.env}"
+        required: false
+    environment:
+      CREDENTIALS_DIRECTORY: /run/secrets/occ
+      OCC_DATA_DIR: /var/lib/ops-cc
+      OCC_DB_PATH: /var/lib/ops-cc/ops_command_center.db
+      OCC_BACKUP_DIR: /var/lib/ops-cc/backups
+      OCC_CONTENT_DIR: /data/content
+      OCC_KEYPROXY_URL: http://127.0.0.1:4197
+    volumes:
+      - "${OCC_HOST_DATA_DIR:-./data/hub}:/var/lib/ops-cc"
+      - "${OCC_HOST_CREDS_DIR:-./data/creds}:/run/secrets/occ:ro"
+      - "${OCC_HOST_CONTENT_DIR:-./data/content}:/data/content:ro"
+    healthcheck:
+      disable: true
+
+  ops-housekeeping:
+    image: "${OCC_IMAGE:-ghcr.io/devttyac/ops-command-center:latest}"
+    pull_policy: "${OCC_PULL_POLICY:-missing}"
+    profiles:
+      - housekeeping
+    user: "${OCC_UID:-1000}:${OCC_GID:-1000}"
+    network_mode: "service:ops-hub"
+    depends_on:
+      ops-hub:
+        condition: service_healthy
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:noexec,nosuid,nodev,size=16m
+    pids_limit: 64
+    mem_limit: 256m
+    restart: "no"
+    command:
+      - /opt/venv/bin/python
+      - -m
+      - hub.housekeeping_runner
+    env_file:
+      - path: "${OCC_ENV_FILE:-./.env}"
+        required: false
+    environment:
+      CREDENTIALS_DIRECTORY: /run/secrets/occ
+      OCC_DATA_DIR: /var/lib/ops-cc
+      OCC_DB_PATH: /var/lib/ops-cc/ops_command_center.db
+      OCC_BACKUP_DIR: /var/lib/ops-cc/backups
+      OCC_CONTENT_DIR: /data/content
+      OCC_KEYPROXY_URL: http://127.0.0.1:4197
+    volumes:
+      - "${OCC_HOST_DATA_DIR:-./data/hub}:/var/lib/ops-cc"
+      - "${OCC_HOST_CREDS_DIR:-./data/creds}:/run/secrets/occ:ro"
+    healthcheck:
+      disable: true
+
+volumes:
+  caddy_data:
+  caddy_config:

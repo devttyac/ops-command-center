@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% block title %}Concepts &amp; Tips — Ops Command Center{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div class="page-head-left">
+    <a class="btn btn-sm" href="/">← Back to Overview</a>
+    <h1 class="page-title">Concepts &amp; Tips</h1>
+  </div>
+  <div class="kcard-actions">
+    <span class="muted">External web sources — verify destination domains before signing in.</span>
+    <a class="btn btn-sm" href="/news">View News →</a>
+  </div>
+</div>
+
+<div class="filter-bar">
+  <form method="get" action="/concepts" class="filter-form">
+    <input class="filter-input" type="search" name="q" value="{{ filters.q }}" maxlength="120" placeholder="Find concept or tip…" aria-label="Filter concepts">
+    <button type="submit" class="btn btn-sm btn-primary">Apply</button>
+    {% if filters.q %}
+    <a class="btn btn-sm" href="/concepts">Clear</a>
+    {% endif %}
+  </form>
+  <div class="view-toggle" role="group" aria-label="Layout view">
+    <button type="button" class="view-btn active" data-view-btn="cards" aria-pressed="true">Cards</button>
+    <button type="button" class="view-btn" data-view-btn="list" aria-pressed="false">List</button>
+  </div>
+</div>
+
+<div class="section-block">
+  <div class="section-head">
+    <h2 class="section-title">All Concepts <span class="count-chip">{{ pagination.total }}</span></h2>
+    {% if pagination.total_pages > 1 %}
+    <span class="muted">Showing {{ pagination.start_idx }}–{{ pagination.end_idx }} of {{ pagination.total }} · Page {{ pagination.page }} of {{ pagination.total_pages }}</span>
+    {% endif %}
+  </div>
+  {% if pagination.entries %}
+  <div class="cards-3" data-view-container>
+    {% for tip in pagination.entries %}
+    <article class="kcard kcard-clickable" data-reader-card data-reader-title="{{ tip.title }}" data-reader-pill="Concept" data-reader-pill-cls="pill-concept" data-reader-date="{{ tip.date|dmy if tip.date else '' }}" data-reader-meta="{{ tip.meta or '' }}">
+      <div class="kcard-tags">
+        <span class="pill pill-concept">Concept</span>
+        {% if tip.date %}<span class="muted">{{ tip.date|dmy }}</span>{% endif %}
+      </div>
+      <h3 class="kcard-title">{{ tip.title }}</h3>
+      <img class="card-thumb" src="/static/img/concept-ai.jpg" width="640" height="210" loading="lazy" decoding="async" alt="">
+      {% if tip.excerpt %}<p class="kcard-desc">{{ tip.excerpt }}</p>{% endif %}
+      <div class="kcard-foot">
+        <button type="button" class="btn btn-sm" data-open-reader>Read full</button>
+        {% if tip.sources %}
+        <div class="kcard-actions">
+          {% for s in tip.sources %}
+            {% if s.url|safe_https %}<a class="source-link" href="{{ s.url|safe_https }}" target="_blank" rel="noopener noreferrer" title="{{ s.url|safe_https }}">{{ s.label }}{% if s.host %} ({{ s.host }}){% endif %} ↗</a>{% if not loop.last %}{% endif %}{% endif %}
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
+      <template class="reader-tpl">
+        <p class="muted">External/vault note — verify destination domains before signing in.</p>
+        {% if tip.sections %}
+          {% for sec in tip.sections %}
+          <div class="reader-section">
+            {% if sec.heading %}<h3>{{ sec.heading }}</h3>{% endif %}
+            {% for blk in sec.blocks %}
+              {% if blk.type == 'ul' %}
+              <ul class="reader-list">
+                {% for item in blk['items'] %}<li>{{ item }}</li>{% endfor %}
+              </ul>
+              {% else %}
+              <p class="reader-p">{{ blk.text }}</p>
+              {% endif %}
+            {% endfor %}
+          </div>
+          {% endfor %}
+        {% elif tip.excerpt %}
+          <p class="reader-p">{{ tip.excerpt }}</p>
+        {% endif %}
+      </template>
+      {% if tip.sources %}
+      <template class="reader-foot-tpl">
+        <span class="muted">Verified sources</span>
+        <div class="kcard-actions">
+          {% for s in tip.sources %}
+            {% if s.url|safe_https %}<a class="source-link" href="{{ s.url|safe_https }}" target="_blank" rel="noopener noreferrer" title="{{ s.url|safe_https }}">{{ s.label }}{% if s.host %} ({{ s.host }}){% endif %} ↗</a>{% if not loop.last %}{% endif %}{% endif %}
+          {% endfor %}
+        </div>
+      </template>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </div>
+  {% if pagination.total_pages > 1 %}
+  <nav class="pagination" aria-label="Concepts pagination">
+    {% if pagination.has_prev %}
+    <a class="btn btn-sm" href="{{ pagination.prev_url }}">← Previous</a>
+    {% else %}
+    <span class="btn btn-sm is-disabled" aria-disabled="true">← Previous</span>
+    {% endif %}
+    <div class="pagination-pages">
+      {% for pl in pagination.page_links %}
+        {% if pl.num is none %}
+        <span class="pagination-ellipsis" aria-hidden="true">…</span>
+        {% elif pl.num == pagination.page %}
+        <span class="btn btn-sm btn-primary" aria-current="page">{{ pl.num }}</span>
+        {% else %}
+        <a class="btn btn-sm" href="{{ pl.url }}" aria-label="Page {{ pl.num }}">{{ pl.num }}</a>
+        {% endif %}
+      {% endfor %}
+    </div>
+    {% if pagination.has_next %}
+    <a class="btn btn-sm" href="{{ pagination.next_url }}">Next →</a>
+    {% else %}
+    <span class="btn btn-sm is-disabled" aria-disabled="true">Next →</span>
+    {% endif %}
+  </nav>
+  {% endif %}
+  {% else %}
+  <div class="empty-card">{% if filters.q %}No concepts match the current filter.{% else %}No Concepts &amp; Tips found.{% endif %}</div>
+  {% endif %}
+</div>
+
+{% endblock %}

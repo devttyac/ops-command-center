@@ -1,0 +1,143 @@
+{% extends "base.html" %}
+{% block title %}Pending With Me — Ops Command Center{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div class="page-head-left">
+    <a class="btn btn-sm" href="/">← Back to Overview</a>
+    <h1 class="page-title">Pending With Me</h1>
+  </div>
+  <span class="stat-pill"><strong>{{ summary.sections.pending_with_me|length }}</strong> Pending · <strong>{{ summary.conflicts|length }}</strong> Conflicts</span>
+</div>
+
+{% if summary.conflicts %}
+<div class="section-block">
+  <div class="section-head">
+    <h2 class="section-title">Cross-Host Conflicts <span class="count-chip">{{ summary.conflicts|length }}</span></h2>
+  </div>
+  <div class="cards-3">
+    {% for c in summary.conflicts %}
+    <article class="kcard">
+      <div class="kcard-tags"><span class="badge badge-bad">Conflict</span><span class="badge">{{ c.category }}</span></div>
+      <h3 class="kcard-title">{{ c.title }}</h3>
+      <p class="kcard-desc mono">{{ c.conflict_detail }}</p>
+    </article>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+<div class="filter-bar">
+  <form method="get" action="/pending" class="filter-form">
+    <input class="filter-input" type="search" name="q" value="{{ filters.q }}" maxlength="120" placeholder="Find pending item or command…" aria-label="Filter pending items">
+    <select class="filter-select" name="host" aria-label="Filter by host">
+      <option value="">All hosts</option>
+      {% for h in host_options %}
+      <option value="{{ h }}" {{ 'selected' if filters.host == h else '' }}>{{ h }}</option>
+      {% endfor %}
+    </select>
+    <select class="filter-select" name="source_type" aria-label="Filter by source type">
+      <option value="">All types</option>
+      {% for st in type_options %}
+      <option value="{{ st }}" {{ 'selected' if filters.source_type == st else '' }}>{{ st }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn btn-sm btn-primary">Apply</button>
+    {% if filters.q or filters.host or filters.source_type %}
+    <a class="btn btn-sm" href="/pending">Clear</a>
+    {% endif %}
+  </form>
+  <div class="view-toggle" role="group" aria-label="Layout view">
+    <button type="button" class="view-btn active" data-view-btn="cards" aria-pressed="true">Cards</button>
+    <button type="button" class="view-btn" data-view-btn="list" aria-pressed="false">List</button>
+  </div>
+</div>
+
+<div class="section-block">
+  <div class="section-head">
+    <h2 class="section-title">All Pending Items <span class="count-chip">{{ pagination.total }}</span></h2>
+    <div class="section-head-meta">
+      <span class="muted">Inspect suggested commands before pasting into a terminal.</span>
+      {% if pagination.total_pages > 1 %}
+      <span class="muted">Showing {{ pagination.start_idx }}–{{ pagination.end_idx }} of {{ pagination.total }} · Page {{ pagination.page }} of {{ pagination.total_pages }}</span>
+      {% endif %}
+    </div>
+  </div>
+  {% if pagination.entries %}
+  <div class="cards-3" data-view-container>
+    {% for p in pagination.entries %}
+    <article class="kcard kcard-clickable" data-reader-card data-reader-title="{{ p.title }}" data-reader-pill="{{ p.source_type }}" data-reader-pill-cls="{{ 'badge-bad' if p.conflict_flag else 'pill-security' }}" data-reader-date="{{ p.category }}" data-reader-meta="Host: {{ p.source_host }}">
+      <div class="kcard-tags">
+        <span class="badge {{ 'badge-bad' if p.conflict_flag else 'pill-security' }}">{{ p.source_type }}</span>
+        <span class="badge">{{ p.source_host }}</span>
+      </div>
+      <h3 class="kcard-title">{{ p.title }}</h3>
+      {% if p.detail %}<p class="kcard-desc">{{ p.detail }}</p>{% endif %}
+      {% if p.resume_cmd %}<p class="kcard-desc mono break-all pre-wrap">{{ p.resume_cmd }}</p>{% endif %}
+      <div class="kcard-foot">
+        <button type="button" class="btn btn-sm" data-open-reader>Read full</button>
+        <div class="kcard-actions">
+          <form method="post" action="/pending/{{ p.id }}/action" class="inline-form">
+            <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+            <input type="hidden" name="action" value="done">
+            <input type="hidden" name="return_to" value="/pending">
+            <button type="submit" class="btn btn-sm">Done</button>
+          </form>
+          <form method="post" action="/pending/{{ p.id }}/action" class="inline-form">
+            <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+            <input type="hidden" name="action" value="snoozed">
+            <input type="hidden" name="return_to" value="/pending">
+            <button type="submit" class="btn btn-sm">Snooze 1d</button>
+          </form>
+          <form method="post" action="/pending/{{ p.id }}/action" class="inline-form">
+            <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+            <input type="hidden" name="action" value="dismiss">
+            <input type="hidden" name="return_to" value="/pending">
+            <button type="submit" class="btn btn-sm">Dismiss</button>
+          </form>
+        </div>
+      </div>
+      <template class="reader-tpl">
+        {% if p.conflict_detail %}
+        <div class="reader-section"><h3>Conflict Detail</h3><p class="reader-p mono break-all">{{ p.conflict_detail }}</p></div>
+        {% endif %}
+        {% if p.detail %}
+        <div class="reader-section"><h3>Details</h3><p class="reader-p">{{ p.detail }}</p></div>
+        {% endif %}
+        {% if p.resume_cmd %}
+        <div class="reader-section"><h3>Suggested Command</h3><p class="reader-p mono break-all pre-wrap">{{ p.resume_cmd }}</p><p class="muted">Inspect suggested commands before pasting into a terminal.</p></div>
+        {% endif %}
+      </template>
+    </article>
+    {% endfor %}
+  </div>
+  {% if pagination.total_pages > 1 %}
+  <nav class="pagination" aria-label="Pending items pagination">
+    {% if pagination.has_prev %}
+    <a class="btn btn-sm" href="{{ pagination.prev_url }}">← Previous</a>
+    {% else %}
+    <span class="btn btn-sm is-disabled" aria-disabled="true">← Previous</span>
+    {% endif %}
+    <div class="pagination-pages">
+      {% for pl in pagination.page_links %}
+        {% if pl.num is none %}
+        <span class="pagination-ellipsis" aria-hidden="true">…</span>
+        {% elif pl.num == pagination.page %}
+        <span class="btn btn-sm btn-primary" aria-current="page">{{ pl.num }}</span>
+        {% else %}
+        <a class="btn btn-sm" href="{{ pl.url }}" aria-label="Page {{ pl.num }}">{{ pl.num }}</a>
+        {% endif %}
+      {% endfor %}
+    </div>
+    {% if pagination.has_next %}
+    <a class="btn btn-sm" href="{{ pagination.next_url }}">Next →</a>
+    {% else %}
+    <span class="btn btn-sm is-disabled" aria-disabled="true">Next →</span>
+    {% endif %}
+  </nav>
+  {% endif %}
+  {% else %}
+  <div class="empty-card">{% if filters.q or filters.host or filters.source_type %}No pending items match the current filters.{% else %}Nothing pending right now.{% endif %}</div>
+  {% endif %}
+</div>
+
+{% endblock %}

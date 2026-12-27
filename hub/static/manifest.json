@@ -1,0 +1,8 @@
+{
+  "name": "Ops Command Center",
+  "short_name": "OpsHub",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#07120d",
+  "theme_color": "#34d399"
+}

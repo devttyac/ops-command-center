@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Sign In — Ops Command Center{% endblock %}
+{% block content %}
+<div class="card auth-box">
+  <h2>Sign In</h2>
+  <p class="muted">Enter your admin credentials and 6-digit authenticator code (or a single-use recovery code).</p>
+  <form method="post" action="/login" class="mt-12">
+    <label>Username <input type="text" name="username" required value="{{ username|default('') }}" autocomplete="username"></label>
+    <label>Password <input type="password" name="password" required autocomplete="current-password"></label>
+    <label>MFA 6-digit code OR Recovery Code <input type="text" name="mfa_code" required autocomplete="one-time-code" placeholder="123456 or XXXX-XXXX-XXXX"></label>
+    <button type="submit" class="btn btn-primary" data-loading-label="Signing in…">Sign In</button>
+  </form>
+</div>
+{% endblock %}

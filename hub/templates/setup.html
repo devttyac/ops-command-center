@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}First-Run Setup — Ops Command Center{% endblock %}
+{% block content %}
+<div class="card auth-box">
+  {% if recovery_codes %}
+  <h2>Admin Account Ready — Finish MFA Setup</h2>
+  <p><strong>Step 1 — Scan this QR code</strong> with Google Authenticator, 1Password, Apple Passwords, or Authy:</p>
+  <div class="qr-wrap">
+    <img class="qr-img" src="{{ totp_qr_data_uri }}" alt="TOTP Authenticator QR code">
+  </div>
+  <p class="muted">Or enter this secret manually:</p>
+  <div class="copy-row">
+    <div id="setup-totp-secret" class="code-pill mono">{{ totp_secret }}</div>
+    <button type="button" class="btn btn-sm" data-copy-target="setup-totp-secret">Copy Secret</button>
+  </div>
+  <p class="muted mono break-all">{{ totp_uri }}</p>
+
+  <div class="section-head mt-12">
+    <p><strong>Step 2 — Save these 10 single-use recovery codes</strong> (shown once):</p>
+    <button type="button" class="btn btn-sm" data-copy-join="setup-recovery-grid">Copy All Codes</button>
+  </div>
+  <div class="code-grid" id="setup-recovery-grid">
+    {% for code in recovery_codes %}
+    <div class="code-pill mono">{{ code }}</div>
+    {% endfor %}
+  </div>
+
+  <p class="muted mt-12"><strong>Step 3:</strong> Once both are saved, clear your clipboard history and sign in with your password and a 6-digit code from your app.</p>
+  <a href="/login" class="btn btn-primary">Proceed to Sign In</a>
+  {% else %}
+  <h2>Initial Admin Setup</h2>
+  <p class="muted">Create your sole Admin account with password, TOTP MFA, and 10 recovery codes.</p>
+  <form method="post" action="/setup" class="mt-12">
+    <label>Username <input type="text" name="username" required value="{{ username|default('admin') }}" maxlength="48"></label>
+    <label>Password (min 12 chars) <input type="password" name="password" required minlength="12"></label>
+    {% if bootstrap_required %}
+    <label>Setup Bootstrap Token <input type="password" name="bootstrap_token" required autocomplete="off"></label>
+    {% endif %}
+    <button type="submit" class="btn btn-primary" data-loading-label="Creating…">Create Admin &amp; Generate MFA</button>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

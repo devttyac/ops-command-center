@@ -1,0 +1,20 @@
+[Unit]
+Description=Ops Command Center Host Snapshot Keygate (loopback only)
+After=network-online.target
+
+[Service]
+Type=simple
+User=_occgate
+Group=_occgate
+ExecStart=/usr/bin/python3 -I -B /usr/local/libexec/occ-host-keygate/occ_host_keygate.py
+EnvironmentFile=/etc/occ-host-keygate/config.env
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/etc/occ-host-keygate
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

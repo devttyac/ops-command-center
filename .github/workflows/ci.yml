@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Run static leak & neutrality scan
+        run: python3 -I -B scripts/check_static_leaks.py
+
+      - name: Install hash-pinned dependencies
+        run: |
+          python3 -m pip install --disable-pip-version-check --no-cache-dir --require-hashes --only-binary=:all: \
+            -r requirements.lock -r requirements-dev.lock
+
+      - name: Run pytest suite
+        run: pytest -q tests
+
+      - name: Run client JavaScript unit tests
+        run: node --test tests/test_ui_client_js.mjs
+
+      - name: Build Docker image
+        run: docker build --tag ops-command-center:ci .

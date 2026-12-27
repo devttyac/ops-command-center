@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% block title %}Search — Ops Command Center{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div class="page-head-left">
+    <a class="btn btn-sm" href="/">← Back to Overview</a>
+    <h1 class="page-title">Search</h1>
+  </div>
+  {% if global_q %}
+  <span class="stat-pill"><strong>{{ total_hits }}</strong> {{ 'Result' if total_hits == 1 else 'Results' }}</span>
+  {% endif %}
+</div>
+
+<div class="filter-bar">
+  <form method="get" action="/search" class="filter-form">
+    <input class="filter-input" type="search" name="q" value="{{ global_q }}" maxlength="120" placeholder="Search plans, checkpoints, to-dos, pending items, news, or concepts…" aria-label="Search query">
+    {% if scope and scope != 'all' %}
+    <input type="hidden" name="scope" value="{{ scope }}">
+    {% endif %}
+    <button type="submit" class="btn btn-sm btn-primary">Search</button>
+    {% if global_q %}
+    <a class="btn btn-sm" href="/search">Clear</a>
+    {% endif %}
+  </form>
+  <div class="view-toggle" role="group" aria-label="Layout view">
+    <button type="button" class="view-btn active" data-view-btn="cards" aria-pressed="true">Cards</button>
+    <button type="button" class="view-btn" data-view-btn="list" aria-pressed="false">List</button>
+  </div>
+</div>
+
+{% if global_q %}
+<nav class="scope-tabs" aria-label="Search scope">
+  {% for tab in scope_tabs %}
+  <a class="scope-tab {{ 'active' if tab.active else '' }}" href="{{ tab.url }}" {% if tab.active %}aria-current="page"{% endif %}>
+    {{ tab.label }} <span class="count-chip">{{ tab.count }}</span>
+  </a>
+  {% endfor %}
+</nav>
+{% endif %}
+
+<div class="section-block">
+  {% if not global_q %}
+  <div class="empty-card">Enter a keyword above to search across projects, paused checkpoints, to-dos, pending items, news headlines, and daily concepts.</div>
+  {% elif pagination.entries %}
+  <div class="section-head">
+    <h2 class="section-title">Results for &ldquo;{{ global_q }}&rdquo; <span class="count-chip">{{ pagination.total }}</span></h2>
+    <div class="section-head-meta">
+      <span class="muted">External sources and suggested commands — verify links and inspect commands before running.</span>
+      {% if pagination.total_pages > 1 %}
+      <span class="muted">Showing {{ pagination.start_idx }}–{{ pagination.end_idx }} of {{ pagination.total }} · Page {{ pagination.page }} of {{ pagination.total_pages }}</span>
+      {% endif %}
+    </div>
+  </div>
+  <div class="cards-3" data-view-container>
+    {% for hit in pagination.entries %}
+    <article class="kcard kcard-clickable" data-reader-card data-reader-title="{{ hit.title }}" data-reader-pill="{{ hit.pill }}" data-reader-pill-cls="{{ hit.pill_cls }}" data-reader-date="{{ hit.date }}" data-reader-meta="{{ hit.meta }}">
+      <div class="kcard-tags">
+        <span class="pill {{ hit.pill_cls }}">{{ hit.pill }}</span>
+        {% if hit.date %}<span class="muted">{{ hit.date }}</span>{% endif %}
+      </div>
+      <h3 class="kcard-title">{{ hit.title }}</h3>
+      {% if hit.desc %}<p class="kcard-desc line-clamp-2">{{ hit.desc }}</p>{% endif %}
+      {% if hit.resume_cmd %}<p class="kcard-desc mono break-all pre-wrap">{{ hit.resume_cmd }}</p>{% endif %}
+      <div class="kcard-foot">
+        <button type="button" class="btn btn-sm" data-open-reader>Read full</button>
+        <div class="kcard-actions">
+          <a class="source-link" href="{{ hit.section_url }}">{{ hit.section_label }} →</a>
+        </div>
+      </div>
+      <template class="reader-tpl">
+        {% if hit.is_external %}
+        <p class="muted">External/vault source — verify destination domains before signing in.</p>
+        {% else %}
+        <p class="muted">Vault/collector data — verify details and commands before running anything.</p>
+        {% endif %}
+        {% for sec in hit.reader_sections %}
+        <div class="reader-section">
+          {% if sec.heading %}<h3>{{ sec.heading }}</h3>{% endif %}
+          {% for blk in sec.blocks %}
+            {% if blk.type == 'ul' %}
+            <ul class="reader-list">{% for li in blk['items'] %}<li>{{ li }}</li>{% endfor %}</ul>
+            {% else %}
+            <p class="reader-p">{{ blk.text }}</p>
+            {% endif %}
+          {% endfor %}
+        </div>
+        {% endfor %}
+        {% if hit.resume_cmd %}
+        <div class="reader-section">
+          <h3>Suggested Command</h3>
+          <p class="reader-p mono break-all pre-wrap">{{ hit.resume_cmd }}</p>
+          <p class="muted">Inspect suggested commands before pasting into a terminal.</p>
+        </div>
+        {% endif %}
+      </template>
+      {% if (hit.source_url and hit.source_url|safe_https) or hit.reader_sources %}
+      <template class="reader-foot-tpl">
+        <span class="muted">Sources</span>
+        <div class="kcard-actions">
+          {% if hit.source_url and hit.source_url|safe_https %}
+          <a class="source-link" href="{{ hit.source_url|safe_https }}" target="_blank" rel="noopener noreferrer" title="{{ hit.source_url|safe_https }}">{{ hit.source_name or hit.source_host or 'Open article' }} ↗</a>
+          {% endif %}
+          {% for s in hit.reader_sources %}
+            {% if s.url|safe_https %}<a class="source-link" href="{{ s.url|safe_https }}" target="_blank" rel="noopener noreferrer" title="{{ s.url|safe_https }}">{{ s.label }}{% if s.host %} ({{ s.host }}){% endif %} ↗</a>{% if not loop.last %}{% endif %}{% endif %}
+          {% endfor %}
+        </div>
+      </template>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </div>
+  {% if pagination.total_pages > 1 %}
+  <nav class="pagination" aria-label="Search results pagination">
+    {% if pagination.has_prev %}
+    <a class="btn btn-sm" href="{{ pagination.prev_url }}">← Previous</a>
+    {% else %}
+    <span class="btn btn-sm is-disabled" aria-disabled="true">← Previous</span>
+    {% endif %}
+    <div class="pagination-pages">
+      {% for pl in pagination.page_links %}
+        {% if pl.num is none %}
+        <span class="pagination-ellipsis" aria-hidden="true">…</span>
+        {% elif pl.num == pagination.page %}
+        <span class="btn btn-sm btn-primary" aria-current="page">{{ pl.num }}</span>
+        {% else %}
+        <a class="btn btn-sm" href="{{ pl.url }}" aria-label="Page {{ pl.num }}">{{ pl.num }}</a>
+        {% endif %}
+      {% endfor %}
+    </div>
+    {% if pagination.has_next %}
+    <a class="btn btn-sm" href="{{ pagination.next_url }}">Next →</a>
+    {% else %}
+    <span class="btn btn-sm is-disabled" aria-disabled="true">Next →</span>
+    {% endif %}
+  </nav>
+  {% endif %}
+  {% else %}
+  <div class="empty-card">No results found for &ldquo;{{ global_q }}&rdquo;. Try a broader keyword or switch scope.</div>
+  {% endif %}
+</div>
+
+{% endblock %}

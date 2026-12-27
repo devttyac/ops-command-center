@@ -1,0 +1,18 @@
+display_information:
+  name: Ops Command Center
+  description: Automated 1-way daily digest and operations notifications
+  background_color: "#0f2e22"
+features:
+  bot_user:
+    display_name: Ops Command Center
+    always_online: false
+oauth_config:
+  scopes:
+    bot:
+      - chat:write
+      - channels:read
+      - groups:read
+settings:
+  org_deploy_enabled: false
+  socket_mode_enabled: false
+  token_rotation_enabled: false

@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% block title %}RSS &amp; Atom Feeds — Ops Command Center{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div class="page-head-left">
+    <a class="btn btn-sm" href="/">← Back to Overview</a>
+    <h1 class="page-title">RSS &amp; Atom Feeds</h1>
+  </div>
+  <div class="kcard-actions">
+    <span class="badge">{{ feeds|length }} configured</span>
+    {% if feeds %}
+    <form method="post" action="/admin/feeds/poll" class="inline-form">
+      <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+      <button type="submit" class="btn btn-sm btn-primary" data-loading-label="Polling…">Poll All Feeds Now</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <h2>Add Feed Source</h2>
+  <p class="muted">Subscribe to public HTTPS RSS 2.0 or Atom 1.0 feeds. Feeds are fetched with strict SSRF and XXE protections (no redirects, no private IPs, 1 MiB cap).</p>
+  <form method="post" action="/admin/feeds" class="feed-add-form">
+    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+    <div class="grid">
+      <div>
+        <label for="feed_name">Name</label>
+        <input id="feed_name" name="name" required maxlength="80" placeholder="e.g. Engineering Blog">
+      </div>
+      <div>
+        <label for="feed_url">HTTPS Feed URL</label>
+        <input id="feed_url" name="url" type="url" required maxlength="2048" placeholder="https://example.com/feed.xml">
+      </div>
+      <div>
+        <label for="feed_kind">Destination Section</label>
+        <select id="feed_kind" name="kind">
+          <option value="news" selected>News &amp; Highlights</option>
+          <option value="concept">Concepts &amp; Tips</option>
+          <option value="briefing">Briefings</option>
+          <option value="inbox">Inbox</option>
+        </select>
+      </div>
+      <div>
+        <label for="feed_category">Category Badge (optional)</label>
+        <input id="feed_category" name="category" maxlength="48" placeholder="e.g. Security, Markets">
+      </div>
+    </div>
+    <div class="mt-12">
+      <button type="submit" class="btn btn-sm btn-primary" data-loading-label="Adding…">Add Feed</button>
+    </div>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Subscribed Feeds</h2>
+  {% if feeds %}
+  <div tabindex="0" role="region" aria-label="Subscribed RSS feeds" class="table-wrapper">
+    <table class="policy-table">
+      <thead>
+        <tr>
+          <th scope="col">Feed</th>
+          <th scope="col">Section</th>
+          <th scope="col">Last Poll</th>
+          <th scope="col">Status</th>
+          <th scope="col">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for f in feeds %}
+        <tr>
+          <th scope="row">
+            <div>{{ f.name }}</div>
+            <div class="muted mono break-all">{{ f.url }}</div>
+          </th>
+          <td>
+            <span class="pill">{{ f.kind }}</span>
+            {% if f.category %}<span class="pill">{{ f.category }}</span>{% endif %}
+          </td>
+          <td>
+            {% if f.last_polled_at %}
+            <span class="mono">{{ f.last_polled_at|dmy }}</span>
+            <div class="muted">{{ f.last_item_count }} items</div>
+            {% else %}
+            <span class="muted">Never</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if not f.enabled %}
+            <span class="badge">Paused</span>
+            {% elif f.last_status == 'ok' %}
+            <span class="badge badge-ok">OK</span>
+            {% elif f.last_status == 'error' %}
+            <span class="badge badge-bad">Error</span>
+            {% if f.last_error %}<div class="muted">{{ f.last_error }}</div>{% endif %}
+            {% else %}
+            <span class="badge badge-warn">Pending</span>
+            {% endif %}
+          </td>
+          <td>
+            <div class="kcard-actions">
+              <form method="post" action="/admin/feeds/{{ f.id }}/poll" class="inline-form">
+                <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+                <button type="submit" class="btn btn-sm" data-loading-label="Polling…">Poll</button>
+              </form>
+              <form method="post" action="/admin/feeds/{{ f.id }}/toggle" class="inline-form">
+                <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+                <button type="submit" class="btn btn-sm">{{ 'Pause' if f.enabled else 'Resume' }}</button>
+              </form>
+              <form method="post" action="/admin/feeds/{{ f.id }}/delete" class="inline-form" data-confirm-title="Delete Feed" data-confirm-message="Remove {{ f.name }} from subscribed RSS/Atom feeds? Existing ingested items will stay until retention cleanup.">
+                <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+                <button type="submit" class="btn btn-sm btn-danger" data-loading-label="Removing…">Delete</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty-card">No RSS or Atom feeds configured yet. Add a public HTTPS feed URL above to populate News, Concepts, Briefings, or Inbox automatically.</div>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,300 @@
+{% extends "base.html" %}
+{% block title %}Work &amp; Host Pulse — Ops Command Center{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div class="page-head-left">
+    <a class="btn btn-sm" href="/">← Back to Overview</a>
+    <h1 class="page-title">Work &amp; Host Pulse</h1>
+  </div>
+  <span class="stat-pill"><strong>{{ summary.hosts|length }}</strong> Hosts · <strong>{{ summary.sections.work_going_on.projects|length }}</strong> Projects</span>
+</div>
+
+<div class="filter-bar">
+  <form method="get" action="/work" class="filter-form">
+    <input class="filter-input" type="search" name="q" value="{{ filters.q }}" maxlength="120" placeholder="Find plan, repo, checkpoint, or note…" aria-label="Filter work items">
+    <select class="filter-select" name="host" aria-label="Filter by host">
+      <option value="">All hosts</option>
+      {% for hid, hname in host_options %}
+      <option value="{{ hid }}" {{ 'selected' if filters.host == hid else '' }}>{{ hname }}</option>
+      {% endfor %}
+    </select>
+    <select class="filter-select" name="stage" aria-label="Filter by stage">
+      <option value="">All stages</option>
+      {% for st in stage_options %}
+      <option value="{{ st }}" {{ 'selected' if filters.stage|lower == st|lower else '' }}>{{ st }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn btn-sm btn-primary">Apply</button>
+    {% if filters.q or filters.host or filters.stage %}
+    <a class="btn btn-sm" href="/work">Clear</a>
+    {% endif %}
+  </form>
+  <div class="view-toggle" role="group" aria-label="Layout view">
+    <button type="button" class="view-btn active" data-view-btn="cards" aria-pressed="true">Cards</button>
+    <button type="button" class="view-btn" data-view-btn="list" aria-pressed="false">List</button>
+  </div>
+</div>
+
+<div class="section-block">
+  <div class="section-head">
+    <h2 class="section-title">Enrolled Hosts &amp; Live Pulse <span class="count-chip">{{ filtered_hosts|length }}</span></h2>
+  </div>
+  {% if filtered_hosts %}
+  <div class="cards-3" data-view-container>
+    {% for h in filtered_hosts %}
+      {% set pulse = pulse_by_host.get(h.host_id) %}
+    <article class="kcard">
+      <div class="kcard-tags">
+        <span class="badge {{ 'badge-ok' if h.status == 'fresh' else ('badge-bad' if h.status == 'down' else 'badge-warn') }}">{{ h.badge }}</span>
+      </div>
+      <h3 class="kcard-title">{{ h.display_name }}</h3>
+      {% if pulse %}
+      <p class="kcard-desc">{{ pulse.local_agents|length }} agents · {{ pulse.checkpoints|length }} checkpoints · {{ pulse.git_pulse|length }} repos</p>
+        {% for gp in pulse.git_pulse %}
+        <p class="kcard-desc mono">{{ gp.repo }} ({{ gp.branch }}){% if gp.dirty_count %} · {{ gp.dirty_count }} dirty{% endif %}{% if gp.head_sha %} · {{ gp.head_sha[:8] }}{% endif %}</p>
+        {% endfor %}
+        {% for ag in pulse.local_agents %}
+        <p class="kcard-desc">Agent <strong>{{ ag.name }}</strong> ({{ ag.kind }}) · {{ ag.state }}</p>
+        {% endfor %}
+      {% else %}
+      <p class="kcard-desc">Waiting for first snapshot.</p>
+      {% endif %}
+      <div class="kcard-foot">
+        <span>ID: {{ h.host_id }}</span>
+        <span>Seq {{ h.last_sequence_no }}</span>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty-card">{% if filters.q or filters.host %}No hosts match the current filters.{% else %}No hosts enrolled yet. Add hosts under <a href="/admin">Hosts &amp; MFA</a>.{% endif %}</div>
+  {% endif %}
+</div>
+
+<div class="section-block">
+  <div class="section-head">
+    <h2 class="section-title">Active Projects <span class="count-chip">{{ proj_pagination.total }}</span></h2>
+    {% if proj_pagination.total_pages > 1 %}
+    <span class="muted">Showing {{ proj_pagination.start_idx }}–{{ proj_pagination.end_idx }} of {{ proj_pagination.total }} · Page {{ proj_pagination.page }} of {{ proj_pagination.total_pages }}</span>
+    {% endif %}
+  </div>
+  {% if proj_pagination.entries %}
+  <div class="cards-3" data-view-container>
+    {% for w in proj_pagination.entries %}
+    <article class="kcard kcard-clickable" data-reader-card data-reader-title="{{ w.title }}" data-reader-pill="Project · {{ w.stage }}" data-reader-pill-cls="pill-markets" data-reader-date="{{ w.updated|dmy if w.updated else w.freshness }}" data-reader-meta="Host: {{ w.source_host }}{% if w.approval_status %} · Approval: {{ w.approval_status }}{% endif %}">
+      <div class="kcard-tags">
+        <span class="pill pill-markets">Projects</span>
+        <span class="pill">{{ w.stage }}</span>
+        {% if w.approval_status and 'pending' in w.approval_status|lower %}<span class="pill pill-enforcement">Approval pending</span>{% endif %}
+      </div>
+      <h3 class="kcard-title">{{ w.title }}</h3>
+      {% if w.next_step %}
+      <p class="kcard-desc">{{ w.next_step }}</p>
+      {% elif w.objective %}
+      <p class="kcard-desc">{{ (w.objective[:180] ~ '…') if w.objective|length > 180 else w.objective }}</p>
+      {% endif %}
+      <div class="kcard-foot">
+        <button type="button" class="btn btn-sm" data-open-reader>Read full</button>
+        <span>{{ w.source_host }} · {% if w.updated %}{{ w.updated|dmy }}{% else %}{{ w.freshness }}{% endif %}</span>
+      </div>
+      <template class="reader-tpl">
+        {% if w.source_ref %}
+        <div class="reader-section"><h3>Source Reference</h3><p class="reader-p">{{ w.source_ref }}</p></div>
+        {% endif %}
+        {% if w.next_step %}
+        <div class="reader-section"><h3>Next Step</h3><p class="reader-p">{{ w.next_step }}</p></div>
+        {% endif %}
+        <div class="reader-section"><h3>Objective &amp; Current State</h3><p class="reader-p">{{ w.objective or 'Run a fresh host collector sync to load full plan details.' }}</p></div>
+        {% if w.artifacts %}
+        <div class="reader-section"><h3>Linked Artifacts ({{ w.artifacts|length }})</h3><ul class="reader-list">{% for art in w.artifacts %}<li>{{ art }}</li>{% endfor %}</ul></div>
+        {% endif %}
+      </template>
+    </article>
+    {% endfor %}
+  </div>
+  {% if proj_pagination.total_pages > 1 %}
+  <nav class="pagination" aria-label="Projects pagination">
+    {% if proj_pagination.has_prev %}
+    <a class="btn btn-sm" href="{{ proj_pagination.prev_url }}">← Previous</a>
+    {% else %}
+    <span class="btn btn-sm is-disabled" aria-disabled="true">← Previous</span>
+    {% endif %}
+    <div class="pagination-pages">
+      {% for pl in proj_pagination.page_links %}
+        {% if pl.num is none %}
+        <span class="pagination-ellipsis" aria-hidden="true">…</span>
+        {% elif pl.num == proj_pagination.page %}
+        <span class="btn btn-sm btn-primary" aria-current="page">{{ pl.num }}</span>
+        {% else %}
+        <a class="btn btn-sm" href="{{ pl.url }}" aria-label="Page {{ pl.num }}">{{ pl.num }}</a>
+        {% endif %}
+      {% endfor %}
+    </div>
+    {% if proj_pagination.has_next %}
+    <a class="btn btn-sm" href="{{ proj_pagination.next_url }}">Next →</a>
+    {% else %}
+    <span class="btn btn-sm is-disabled" aria-disabled="true">Next →</span>
+    {% endif %}
+  </nav>
+  {% endif %}
+  {% else %}
+  <div class="empty-card">{% if filters.q or filters.host or filters.stage %}No projects match the current filters.{% else %}No active projects synced yet.{% endif %}</div>
+  {% endif %}
+</div>
+
+{% if cp_pagination.total or filters.q or filters.host %}
+<div class="section-block">
+  <div class="section-head">
+    <h2 class="section-title">Paused Session Checkpoints <span class="count-chip">{{ cp_pagination.total }}</span></h2>
+    <div class="section-head-meta">
+      <span class="muted">Review suggested next steps before running commands.</span>
+      {% if cp_pagination.total_pages > 1 %}
+      <span class="muted">Showing {{ cp_pagination.start_idx }}–{{ cp_pagination.end_idx }} of {{ cp_pagination.total }} · Page {{ cp_pagination.page }} of {{ cp_pagination.total_pages }}</span>
+      {% endif %}
+    </div>
+  </div>
+  {% if cp_pagination.entries %}
+  <div class="cards-3" data-view-container>
+    {% for entry in cp_pagination.entries %}
+    <article class="kcard kcard-clickable" data-reader-card data-reader-title="{{ entry.cp.project or entry.cp.handle }}" data-reader-pill="Checkpoint" data-reader-pill-cls="pill-markets" data-reader-date="{{ entry.cp.age_days }}d ago" data-reader-meta="Host: {{ entry.host }} · Branch: {{ entry.cp.branch or 'branch' }}">
+      <div class="kcard-tags">
+        <span class="pill pill-markets">{{ entry.host }}</span>
+        <span class="pill">{{ entry.cp.age_days }}d ago</span>
+      </div>
+      <h3 class="kcard-title">{{ entry.cp.project or entry.cp.handle }}</h3>
+      {% if entry.cp.first_step %}<p class="kcard-desc">{{ entry.cp.first_step }}</p>{% endif %}
+      <div class="kcard-foot">
+        <button type="button" class="btn btn-sm" data-open-reader>Read full</button>
+        <span class="mono break-all">{{ entry.cp.handle }}</span>
+      </div>
+      <template class="reader-tpl">
+        <div class="reader-section"><h3>Handle</h3><p class="reader-p mono break-all">{{ entry.cp.handle }}</p></div>
+        <div class="reader-section"><h3>Next Step</h3><p class="reader-p">{{ entry.cp.first_step or 'No next step recorded.' }}</p></div>
+        <p class="muted">Verify any suggested commands before running them in your terminal.</p>
+      </template>
+    </article>
+    {% endfor %}
+  </div>
+  {% if cp_pagination.total_pages > 1 %}
+  <nav class="pagination" aria-label="Checkpoints pagination">
+    {% if cp_pagination.has_prev %}
+    <a class="btn btn-sm" href="{{ cp_pagination.prev_url }}">← Previous</a>
+    {% else %}
+    <span class="btn btn-sm is-disabled" aria-disabled="true">← Previous</span>
+    {% endif %}
+    <div class="pagination-pages">
+      {% for pl in cp_pagination.page_links %}
+        {% if pl.num is none %}
+        <span class="pagination-ellipsis" aria-hidden="true">…</span>
+        {% elif pl.num == cp_pagination.page %}
+        <span class="btn btn-sm btn-primary" aria-current="page">{{ pl.num }}</span>
+        {% else %}
+        <a class="btn btn-sm" href="{{ pl.url }}" aria-label="Page {{ pl.num }}">{{ pl.num }}</a>
+        {% endif %}
+      {% endfor %}
+    </div>
+    {% if cp_pagination.has_next %}
+    <a class="btn btn-sm" href="{{ cp_pagination.next_url }}">Next →</a>
+    {% else %}
+    <span class="btn btn-sm is-disabled" aria-disabled="true">Next →</span>
+    {% endif %}
+  </nav>
+  {% endif %}
+  {% else %}
+  <div class="empty-card">No checkpoints match the current filters.</div>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if notes_pagination.total or (filters.q and not filters.host) %}
+<div class="section-block">
+  <div class="section-head">
+    <h2 class="section-title">Briefings &amp; Inbox <span class="count-chip">{{ notes_pagination.total }}</span></h2>
+    <div class="section-head-meta">
+      <span class="muted">External/vault notes — verify destination domains before signing in.</span>
+      {% if notes_pagination.total_pages > 1 %}
+      <span class="muted">Showing {{ notes_pagination.start_idx }}–{{ notes_pagination.end_idx }} of {{ notes_pagination.total }} · Page {{ notes_pagination.page }} of {{ notes_pagination.total_pages }}</span>
+      {% endif %}
+    </div>
+  </div>
+  {% if notes_pagination.entries %}
+  <div class="cards-3" data-view-container>
+    {% for entry in notes_pagination.entries %}
+      {% set item = entry.item %}
+      {% set is_briefing = entry.kind == 'briefing' %}
+    <article class="kcard kcard-clickable" data-reader-card data-reader-title="{{ item.title }}" data-reader-pill="{{ 'Briefing' if is_briefing else 'Inbox' }}" data-reader-pill-cls="pill-markets" data-reader-date="{{ item.date|dmy if item.date else '' }}" data-reader-meta="{{ item.meta or '' }}">
+      <div class="kcard-tags">
+        <span class="pill pill-markets">Content</span>
+        <span class="pill">{{ 'Briefing' if is_briefing else 'Inbox' }}</span>
+        {% if item.date %}<span class="muted">{{ item.date|dmy }}</span>{% endif %}
+      </div>
+      <h3 class="kcard-title">{{ item.title }}</h3>
+      {% if item.excerpt %}<p class="kcard-desc">{{ item.excerpt }}</p>{% endif %}
+      <div class="kcard-foot">
+        <button type="button" class="btn btn-sm" data-open-reader>Read full</button>
+        <span>Content</span>
+      </div>
+      <template class="reader-tpl">
+        <p class="muted">External/vault note — verify any links before signing in.</p>
+        {% if item.sections %}
+          {% for sec in item.sections %}
+          <div class="reader-section">
+            {% if sec.heading %}<h3>{{ sec.heading }}</h3>{% endif %}
+            {% for blk in sec.blocks %}
+              {% if blk.type == 'ul' %}
+              <ul class="reader-list">{% for li in blk['items'] %}<li>{{ li }}</li>{% endfor %}</ul>
+              {% else %}
+              <p class="reader-p">{{ blk.text }}</p>
+              {% endif %}
+            {% endfor %}
+          </div>
+          {% endfor %}
+        {% elif item.excerpt %}
+          <p class="reader-p">{{ item.excerpt }}</p>
+        {% endif %}
+      </template>
+      {% if item.sources %}
+      <template class="reader-foot-tpl">
+        <span class="muted">Sources</span>
+        <div class="kcard-actions">
+          {% for s in item.sources %}
+            {% if s.url|safe_https %}<a class="source-link" href="{{ s.url|safe_https }}" target="_blank" rel="noopener noreferrer" title="{{ s.url|safe_https }}">{{ s.label }}{% if s.host %} ({{ s.host }}){% endif %} ↗</a>{% if not loop.last %}{% endif %}{% endif %}
+          {% endfor %}
+        </div>
+      </template>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </div>
+  {% if notes_pagination.total_pages > 1 %}
+  <nav class="pagination" aria-label="Notes pagination">
+    {% if notes_pagination.has_prev %}
+    <a class="btn btn-sm" href="{{ notes_pagination.prev_url }}">← Previous</a>
+    {% else %}
+    <span class="btn btn-sm is-disabled" aria-disabled="true">← Previous</span>
+    {% endif %}
+    <div class="pagination-pages">
+      {% for pl in notes_pagination.page_links %}
+        {% if pl.num is none %}
+        <span class="pagination-ellipsis" aria-hidden="true">…</span>
+        {% elif pl.num == notes_pagination.page %}
+        <span class="btn btn-sm btn-primary" aria-current="page">{{ pl.num }}</span>
+        {% else %}
+        <a class="btn btn-sm" href="{{ pl.url }}" aria-label="Page {{ pl.num }}">{{ pl.num }}</a>
+        {% endif %}
+      {% endfor %}
+    </div>
+    {% if notes_pagination.has_next %}
+    <a class="btn btn-sm" href="{{ notes_pagination.next_url }}">Next →</a>
+    {% else %}
+    <span class="btn btn-sm is-disabled" aria-disabled="true">Next →</span>
+    {% endif %}
+  </nav>
+  {% endif %}
+  {% else %}
+  <div class="empty-card">No briefings or inbox notes match the current filters.</div>
+  {% endif %}
+</div>
+{% endif %}
+
+{% endblock %}

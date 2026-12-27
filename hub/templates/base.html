@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>{% block title %}Ops Command Center{% endblock %}</title>
+  <script src="/static/theme-init.js"></script>
+  <link rel="stylesheet" href="/static/app.css">
+  <link rel="manifest" href="/static/manifest.json">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+    {% if session %}
+    <header class="topbar">
+      <a class="brand" href="/">
+        <span class="brand-mark" aria-hidden="true">
+          <span class="brand-sq-a"></span>
+          <span class="brand-sq-b"></span>
+        </span>
+        <span>Command Center</span>
+      </a>
+      <nav class="primary-nav" aria-label="Main navigation">
+        <a class="nav-link {{ 'active' if active_nav == 'overview' else '' }}" href="/">Overview</a>
+        <a class="nav-link {{ 'active' if active_nav == 'work' else '' }}" href="/work">Work</a>
+        <a class="nav-link {{ 'active' if active_nav == 'todos' else '' }}" href="/todos">To-Dos</a>
+        <a class="nav-link {{ 'active' if active_nav == 'pending' else '' }}" href="/pending">Pending</a>
+        <a class="nav-link {{ 'active' if active_nav == 'news' else '' }}" href="/news">News</a>
+        <a class="nav-link {{ 'active' if active_nav == 'concepts' else '' }}" href="/concepts">Concepts</a>
+      </nav>
+      <div class="topbar-right">
+        <form class="search-form" method="get" action="/search" role="search">
+          <input id="global-search" name="q" class="search-input" type="search" value="{{ global_q|default('') }}" maxlength="120" placeholder="Search all pages…" aria-label="Search all pages">
+          <button type="submit" class="search-submit" aria-label="Submit search">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+          </button>
+        </form>
+        <button type="button" class="btn btn-sm btn-icon" data-theme-toggle aria-pressed="false" title="Switch theme">Dark</button>
+        <details class="nav-menu {{ 'is-active' if active_nav in ('admin', 'maintenance', 'feeds') else '' }}">
+          <summary class="nav-menu-trigger" aria-label="Account and admin menu">
+            <span class="avatar" aria-hidden="true">{{ (session.username or 'AC')[:2]|upper }}</span>
+            <span class="nav-caret" aria-hidden="true">▾</span>
+          </summary>
+          <div class="nav-menu-panel">
+            <div class="nav-menu-header">Signed in as <strong>{{ session.username }}</strong></div>
+            <a class="nav-menu-item {{ 'active' if active_nav == 'admin' else '' }}" href="/admin">Hosts &amp; MFA</a>
+            <a class="nav-menu-item {{ 'active' if active_nav == 'maintenance' else '' }}" href="/admin/maintenance">Maintenance</a>
+            <a class="nav-menu-item {{ 'active' if active_nav == 'feeds' else '' }}" href="/admin/feeds">RSS Feeds</a>
+            <hr class="nav-menu-sep">
+            <form method="post" action="/refresh" class="nav-menu-form">
+              <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+              <input type="hidden" name="return_to" value="{{ return_to_override|default(request.url.path) }}">
+              <button type="submit" class="nav-menu-btn" data-loading-label="Refreshing…">Refresh now</button>
+            </form>
+            <form method="post" action="/logout" class="nav-menu-form">
+              <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+              <button type="submit" class="nav-menu-btn nav-menu-danger" data-loading-label="Signing out…">Sign out</button>
+            </form>
+          </div>
+        </details>
+      </div>
+    </header>
+    {% else %}
+    <div class="auth-topbar">
+      <span class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <span class="brand-sq-a"></span>
+          <span class="brand-sq-b"></span>
+        </span>
+        <span>Command Center</span>
+      </span>
+      <button type="button" class="btn btn-sm btn-icon" data-theme-toggle aria-pressed="false" title="Switch theme">Dark</button>
+    </div>
+    {% endif %}
+    {% if notice %}
+    <div class="flash" role="status">{{ notice }}</div>
+    {% endif %}
+    {% if error %}
+    <div class="flash flash-err" role="alert">{{ error }}</div>
+    {% endif %}
+    <main id="main-content" tabindex="-1">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+
+  {% if session %}
+  <dialog id="reader-dialog" class="reader-dialog" closedby="any" aria-labelledby="reader-title">
+    <div class="reader-head">
+      <div class="reader-head-text">
+        <div class="kcard-tags">
+          <span class="pill" id="reader-pill"></span>
+          <span class="muted" id="reader-date"></span>
+        </div>
+        <h2 class="reader-title" id="reader-title"></h2>
+        <p class="muted reader-meta hidden" id="reader-meta"></p>
+      </div>
+      <form method="dialog">
+        <button type="submit" class="btn btn-sm" aria-label="Close reader">Close</button>
+      </form>
+    </div>
+    <div class="reader-body" id="reader-body"></div>
+    <div class="reader-foot hidden" id="reader-foot"></div>
+  </dialog>
+
+  <dialog id="confirm-dialog" class="reader-dialog confirm-dialog" closedby="any" aria-labelledby="confirm-title">
+    <div class="reader-head">
+      <div class="reader-head-text">
+        <h2 class="reader-title" id="confirm-title">Confirm Action</h2>
+      </div>
+      <form method="dialog">
+        <button type="submit" class="btn btn-sm" aria-label="Cancel">Close</button>
+      </form>
+    </div>
+    <div class="reader-body">
+      <p class="reader-p" id="confirm-message"></p>
+    </div>
+    <div class="reader-foot confirm-actions">
+      <form method="dialog">
+        <button type="submit" class="btn btn-sm">Cancel</button>
+      </form>
+      <button type="button" class="btn btn-sm btn-danger" id="confirm-accept">Confirm</button>
+    </div>
+  </dialog>
+  {% endif %}
+</body>
+</html>

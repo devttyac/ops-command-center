@@ -1,0 +1,304 @@
+{% extends "base.html" %}
+{% block title %}Maintenance &amp; Housekeeping — Ops Command Center{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div class="page-head-left">
+    <a class="btn btn-sm" href="/">← Back to Overview</a>
+    <h1 class="page-title">Maintenance &amp; Housekeeping</h1>
+  </div>
+  <span class="badge {{ 'badge-ok' if deps.status == 'ok' else 'badge-warn' }}">{{ deps.status }}</span>
+</div>
+
+<div class="card">
+  <h2>System Health &amp; Dependencies <span class="badge {{ 'badge-ok' if deps.status == 'ok' else 'badge-warn' }}">{{ deps.status }}</span></h2>
+  <div class="grid">
+    {% for name, info in deps.checks.items() %}
+    <div>
+      <strong>{{ name }}</strong><br>
+      <span class="badge {{ 'badge-ok' if info.ok else 'badge-bad' }}">{{ 'OK' if info.ok else 'DEGRADED' }}</span>
+      <span class="muted">{{ info.detail or '' }}</span>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="card">
+  <h2>Database, Disk &amp; Audit Chain</h2>
+  <div class="grid">
+    <div><strong>SQLite Size</strong><br><span class="mono">{{ maint.db_size_kb }} KB (WAL {{ maint.wal_size_kb }} KB)</span></div>
+    <div><strong>Disk Free</strong><br><span class="mono">{{ maint.disk_free_mb }} MB / {{ maint.disk_total_mb }} MB</span></div>
+    <div><strong>Last Backup</strong><br><span class="mono">{{ maint.last_backup_file or 'none' }}</span></div>
+    <div>
+      <strong>Last Housekeeping</strong><br>
+      {% if maint.last_housekeeping_at %}
+      <span class="mono">{{ maint.last_housekeeping_at|dmy }}</span>
+      <span class="badge {{ 'badge-ok' if maint.last_housekeeping_status == 'ok' else 'badge-bad' }}">{{ maint.last_housekeeping_status }}</span>
+      {% if maint.last_housekeeping_summary %}<div class="muted mono">{{ maint.last_housekeeping_summary }}</div>{% endif %}
+      {% else %}
+      <span class="mono">never</span>
+      {% endif %}
+    </div>
+    <div>
+      <strong>Audit Chain</strong><br>
+      <span class="badge {{ 'badge-ok' if maint.audit_chain.valid else 'badge-bad' }}">
+        {{ 'VALID' if maint.audit_chain.valid else 'BROKEN' }} ({{ maint.audit_chain.total_entries }})
+      </span>
+    </div>
+  </div>
+  <div class="stat-pills mt-12" aria-label="Database row counts">
+    {% for tbl, cnt in maint.row_counts.items() %}
+    <span class="stat-pill"><strong>{{ cnt }}</strong> {{ tbl }}</span>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="card">
+  <h2>Services &amp; Process Controls</h2>
+  <p class="muted">Docker-managed services are controlled via Docker Compose. Ops Hub supports clean self-restart from here.</p>
+  {% for svc in services %}
+  <div class="row">
+    <div>
+      <strong>{{ svc.label }}</strong>
+      <span class="badge {{ 'badge-ok' if svc.is_active else ('badge-warn' if svc.state == 'unavailable' else ('' if svc.state in ('host-managed', 'compose-managed') else 'badge-bad')) }}">{{ svc.state }}</span>
+      <div class="muted">{{ svc.description }} · <span class="mono">{{ svc.unit }}</span></div>
+    </div>
+    {% if svc.status_only %}
+    <span class="badge">Status only</span>
+    {% else %}
+    <form method="post" action="/admin/maintenance/service/{{ svc.key }}/restart" class="inline-form" data-confirm-title="Restart Service" data-confirm-message="Restart {{ svc.label }} ({{ svc.unit }}) now? Brief interruption may occur while it reloads.">
+      <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+      <button type="submit" class="btn btn-sm" data-loading-label="Restarting…">Restart</button>
+    </form>
+    {% endif %}
+  </div>
+  {% endfor %}
+  <div class="row">
+    <div>
+      <strong>Morning Digest Runner</strong>
+      <div class="muted">Trigger dependency health checks and channel digests immediately</div>
+    </div>
+    <form method="post" action="/admin/maintenance/run-digest" class="inline-form">
+      <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+      <button type="submit" class="btn btn-sm btn-primary" data-loading-label="Running…">Run Morning Digest Now</button>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <div class="policy-card-head">
+    <div>
+      <h2 id="policy-heading">Retention &amp; Housekeeping Policy</h2>
+      <p class="muted">Changes save to SQLite immediately and apply to both manual actions and the built-in scheduler container (OCC_TZ) (no container restart needed).</p>
+    </div>
+    {% if policy.has_overrides %}
+    <span class="badge badge-ok">Custom overrides active</span>
+    {% else %}
+    <span class="badge">Using defaults</span>
+    {% endif %}
+  </div>
+
+  <form id="policy-form" method="post" action="/admin/maintenance/policy" aria-labelledby="policy-heading">
+    <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+    <div tabindex="0" role="region" aria-labelledby="policy-table-caption" class="table-wrapper">
+      <table class="policy-table">
+        <caption id="policy-table-caption" class="visually-hidden">Retention and housekeeping policy settings</caption>
+        <thead>
+          <tr>
+            <th scope="col">Data / Artifact</th>
+            <th scope="col">Retention</th>
+            <th scope="col">Automated Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">Expired sessions</th>
+            <td class="policy-cell-readonly"><span class="badge">Immediately past expiry</span></td>
+            <td>Delete (always enforced)</td>
+          </tr>
+          <tr>
+            <th scope="row"><label for="pol_login_attempts">Login attempts</label></th>
+            <td>
+              <span id="pol_login_attempts_hint" class="policy-hint">Range {{ policy.bounds.login_attempt_retain_days.min }}–{{ policy.bounds.login_attempt_retain_days.max }} days · default {{ policy.defaults.login_attempt_retain_days }}{% if policy.overrides.login_attempt_retain_days %} · <span class="policy-custom-tag">Custom</span>{% endif %}</span>
+              <div class="policy-control">
+                <input class="policy-input" type="number" inputmode="numeric" step="1" min="{{ policy.bounds.login_attempt_retain_days.min }}" max="{{ policy.bounds.login_attempt_retain_days.max }}" required id="pol_login_attempts" name="login_attempt_retain_days" value="{{ policy['values']['login_attempt_retain_days'] }}" aria-describedby="pol_login_attempts_hint">
+                <span class="muted">days</span>
+              </div>
+              <div class="policy-field-error">Enter a whole number from {{ policy.bounds.login_attempt_retain_days.min }} to {{ policy.bounds.login_attempt_retain_days.max }}.</div>
+            </td>
+            <td>Delete older records (floored above active login lockout window)</td>
+          </tr>
+          <tr>
+            <th scope="row"><label for="pol_snapshots">Host snapshots</label></th>
+            <td>
+              <span id="pol_snapshots_hint" class="policy-hint">Range {{ policy.bounds.snapshot_retain_days.min }}–{{ policy.bounds.snapshot_retain_days.max }} days · default {{ policy.defaults.snapshot_retain_days }}{% if policy.overrides.snapshot_retain_days %} · <span class="policy-custom-tag">Custom</span>{% endif %}</span>
+              <div class="policy-control">
+                <input class="policy-input" type="number" inputmode="numeric" step="1" min="{{ policy.bounds.snapshot_retain_days.min }}" max="{{ policy.bounds.snapshot_retain_days.max }}" required id="pol_snapshots" name="snapshot_retain_days" value="{{ policy['values']['snapshot_retain_days'] }}" aria-describedby="pol_snapshots_hint">
+                <span class="muted">days</span>
+              </div>
+              <div class="policy-field-error">Enter a whole number from {{ policy.bounds.snapshot_retain_days.min }} to {{ policy.bounds.snapshot_retain_days.max }}.</div>
+            </td>
+            <td>Delete older (always keeps latest per host)</td>
+          </tr>
+          <tr>
+            <th scope="row"><label for="pol_todo_archive">Completed to-dos (done)</label></th>
+            <td>
+              <span id="pol_todo_archive_hint" class="policy-hint">Range {{ policy.bounds.todo_archive_days.min }}–{{ policy.bounds.todo_archive_days.max }} days · default {{ policy.defaults.todo_archive_days }}{% if policy.overrides.todo_archive_days %} · <span class="policy-custom-tag">Custom</span>{% endif %}</span>
+              <div class="policy-control">
+                <input class="policy-input" type="number" inputmode="numeric" step="1" min="{{ policy.bounds.todo_archive_days.min }}" max="{{ policy.bounds.todo_archive_days.max }}" required id="pol_todo_archive" name="todo_archive_days" value="{{ policy['values']['todo_archive_days'] }}" aria-describedby="pol_todo_archive_hint">
+                <span class="muted">days</span>
+              </div>
+              <div class="policy-field-error">Enter a whole number from {{ policy.bounds.todo_archive_days.min }} to {{ policy.bounds.todo_archive_days.max }}.</div>
+            </td>
+            <td>Transition <span class="mono">done</span> → <span class="mono">archived</span></td>
+          </tr>
+          <tr>
+            <th scope="row"><label for="pol_archived_todos">Archived to-dos (archived)</label></th>
+            <td>
+              <span id="pol_archived_todos_hint" class="policy-hint">Range {{ policy.bounds.archived_todo_retain_days.min }}–{{ policy.bounds.archived_todo_retain_days.max }} days · default {{ policy.defaults.archived_todo_retain_days }}{% if policy.overrides.archived_todo_retain_days %} · <span class="policy-custom-tag">Custom</span>{% endif %}</span>
+              <div class="policy-control">
+                <input class="policy-input" type="number" inputmode="numeric" step="1" min="{{ policy.bounds.archived_todo_retain_days.min }}" max="{{ policy.bounds.archived_todo_retain_days.max }}" required id="pol_archived_todos" name="archived_todo_retain_days" value="{{ policy['values']['archived_todo_retain_days'] }}" aria-describedby="pol_archived_todos_hint">
+                <span class="muted">days</span>
+              </div>
+              <div class="policy-field-error">Enter a whole number from {{ policy.bounds.archived_todo_retain_days.min }} to {{ policy.bounds.archived_todo_retain_days.max }}.</div>
+            </td>
+            <td>Delete older archived to-dos</td>
+          </tr>
+          <tr>
+            <th scope="row"><label for="pol_closed_pending">Closed pending items (done / dismissed)</label></th>
+            <td>
+              <span id="pol_closed_pending_hint" class="policy-hint">Range {{ policy.bounds.closed_pending_retain_days.min }}–{{ policy.bounds.closed_pending_retain_days.max }} days · default {{ policy.defaults.closed_pending_retain_days }}{% if policy.overrides.closed_pending_retain_days %} · <span class="policy-custom-tag">Custom</span>{% endif %}</span>
+              <div class="policy-control">
+                <input class="policy-input" type="number" inputmode="numeric" step="1" min="{{ policy.bounds.closed_pending_retain_days.min }}" max="{{ policy.bounds.closed_pending_retain_days.max }}" required id="pol_closed_pending" name="closed_pending_retain_days" value="{{ policy['values']['closed_pending_retain_days'] }}" aria-describedby="pol_closed_pending_hint">
+                <span class="muted">days</span>
+              </div>
+              <div class="policy-field-error">Enter a whole number from {{ policy.bounds.closed_pending_retain_days.min }} to {{ policy.bounds.closed_pending_retain_days.max }}.</div>
+            </td>
+            <td>Delete older closed pending items</td>
+          </tr>
+          <tr>
+            <th scope="row"><label for="pol_content_items">Ingested RSS / API content</label></th>
+            <td>
+              <span id="pol_content_items_hint" class="policy-hint">Range {{ policy.bounds.content_retain_days.min }}–{{ policy.bounds.content_retain_days.max }} days · default {{ policy.defaults.content_retain_days }}{% if policy.overrides.content_retain_days %} · <span class="policy-custom-tag">Custom</span>{% endif %}</span>
+              <div class="policy-control">
+                <input class="policy-input" type="number" inputmode="numeric" step="1" min="{{ policy.bounds.content_retain_days.min }}" max="{{ policy.bounds.content_retain_days.max }}" required id="pol_content_items" name="content_retain_days" value="{{ policy['values']['content_retain_days'] }}" aria-describedby="pol_content_items_hint">
+                <span class="muted">days</span>
+              </div>
+              <div class="policy-field-error">Enter a whole number from {{ policy.bounds.content_retain_days.min }} to {{ policy.bounds.content_retain_days.max }}.</div>
+            </td>
+            <td>Delete older SQLite RSS/API items (Markdown files are untouched)</td>
+          </tr>
+          <tr>
+            <th scope="row"><label for="pol_backup_keep">Online SQLite backups</label></th>
+            <td>
+              <span id="pol_backup_keep_hint" class="policy-hint">Range {{ policy.bounds.backup_keep_count.min }}–{{ policy.bounds.backup_keep_count.max }} backups · default {{ policy.defaults.backup_keep_count }}{% if policy.overrides.backup_keep_count %} · <span class="policy-custom-tag">Custom</span>{% endif %}</span>
+              <div class="policy-control">
+                <input class="policy-input" type="number" inputmode="numeric" step="1" min="{{ policy.bounds.backup_keep_count.min }}" max="{{ policy.bounds.backup_keep_count.max }}" required id="pol_backup_keep" name="backup_keep_count" value="{{ policy['values']['backup_keep_count'] }}" aria-describedby="pol_backup_keep_hint">
+                <span class="muted">backups</span>
+              </div>
+              <div class="policy-field-error">Enter a whole number from {{ policy.bounds.backup_keep_count.min }} to {{ policy.bounds.backup_keep_count.max }}.</div>
+            </td>
+            <td>Atomic <span class="mono">0600</span> backup + SHA-256 + rotate oldest</td>
+          </tr>
+          <tr>
+            <th scope="row">SQLite WAL &amp; Audit Chain</th>
+            <td class="policy-cell-readonly"><span class="badge badge-ok">Every run</span></td>
+            <td><span class="mono">wal_checkpoint(TRUNCATE)</span> + <span class="mono">integrity_check</span> + <span class="mono">verify_audit_chain</span> (skips prunes &amp; backup rotation if unhealthy)</td>
+          </tr>
+          <tr>
+            <th scope="row"><span class="mono">audit_log</span></th>
+            <td class="policy-cell-readonly"><span class="badge badge-ok">Immutable</span></td>
+            <td>Never deleted; hash chain preserved &amp; verified by SQLite triggers on every run</td>
+          </tr>
+          <tr>
+            <th scope="row">Docker container logs</th>
+            <td class="policy-cell-readonly"><span class="badge">10 MB × 3 files</span></td>
+            <td>Host-managed <span class="mono">json-file</span> log rotation in root-owned <span class="mono">docker-compose.yml</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="policy-footer">
+      <button type="submit" class="btn btn-sm btn-primary" data-loading-label="Saving…">Save Policy</button>
+    </div>
+  </form>
+  {% if policy.has_overrides %}
+  <div class="policy-reset-row">
+    <form method="post" action="/admin/maintenance/policy/reset" class="inline-form" data-confirm-title="Reset Retention Policy" data-confirm-message="Reset all 7 configurable retention settings back to environment defaults?">
+      <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+      <button type="submit" class="btn btn-sm" data-loading-label="Resetting…">Reset to Defaults</button>
+    </form>
+  </div>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Housekeeping Actions</h2>
+  <div class="row">
+    <div>
+      <strong>Run All Housekeeping Now</strong>
+      <div class="muted">Prunes sessions ({{ maint.expired_sessions }}), login attempts (&gt;{{ maint.login_attempt_retain_days }}d: {{ maint.prunable_login_attempts }}), snapshots (&gt;{{ maint.snapshot_retain_days }}d), archived to-dos (&gt;{{ maint.archived_todo_retain_days }}d: {{ maint.prunable_archived_todos }}), closed pending (&gt;{{ maint.closed_pending_retain_days }}d: {{ maint.prunable_closed_pending }}), archives done to-dos (&gt;{{ maint.todo_archive_days }}d), checks integrity/audit chain, and runs backup.</div>
+    </div>
+    <form method="post" action="/admin/maintenance/run-housekeeping" class="inline-form" data-confirm-title="Run Full Housekeeping" data-confirm-message="Run all retention prunes (login attempts &gt;{{ maint.login_attempt_retain_days }}d, snapshots &gt;{{ maint.snapshot_retain_days }}d, done to-dos &gt;{{ maint.todo_archive_days }}d, archived to-dos &gt;{{ maint.archived_todo_retain_days }}d, closed pending &gt;{{ maint.closed_pending_retain_days }}d), integrity check, and online SQLite backup (keep {{ maint.backup_keep_count }}) now?">
+      <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+      <button type="submit" class="btn btn-sm btn-primary" data-loading-label="Running…">Run All Housekeeping Now</button>
+    </form>
+  </div>
+  <div class="row">
+    <div><strong>Maintenance Mode</strong><div class="muted">Pause scheduled digests &amp; non-critical alerts during upgrades</div></div>
+    <form method="post" action="/admin/maintenance/mode" class="inline-form">
+      <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+      <input type="hidden" name="enabled" value="{{ 'false' if maint.maintenance_mode else 'true' }}">
+      <button type="submit" class="btn btn-sm" data-loading-label="Updating…">{{ 'Disable' if maint.maintenance_mode else 'Enable' }} Maintenance Mode</button>
+    </form>
+  </div>
+  <div class="row">
+    <div><strong>Online SQLite Backup</strong><div class="muted">Consistent backup + SHA-256 + rotate (keep last {{ maint.backup_count }}/{{ maint.backup_keep_count }})</div></div>
+    <form method="post" action="/admin/maintenance/backup" class="inline-form">
+      <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+      <button type="submit" class="btn btn-sm btn-primary" data-loading-label="Backing up…">Run Backup Now</button>
+    </form>
+  </div>
+  <div class="row">
+    <div><strong>Prune Expired Sessions &amp; Login Attempts</strong><div class="muted">{{ maint.expired_sessions }} expired sessions · {{ maint.prunable_login_attempts }} login attempts older than {{ maint.login_attempt_retain_days }}d</div></div>
+    <form method="post" action="/admin/maintenance/prune-sessions" class="inline-form">
+      <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+      <button type="submit" class="btn btn-sm" data-loading-label="Pruning…">Prune Sessions</button>
+    </form>
+  </div>
+  <div class="row">
+    <div><strong>Prune Old Host Snapshots</strong><div class="muted">{{ maint.prunable_snapshots }} snapshots older than {{ maint.snapshot_retain_days }}d (latest per host always kept)</div></div>
+    <form method="post" action="/admin/maintenance/prune-snapshots" class="inline-form" data-confirm-title="Prune Old Host Snapshots" data-confirm-message="Permanently delete {{ maint.prunable_snapshots }} host snapshots older than {{ maint.snapshot_retain_days }} days? The latest snapshot per host is always kept.">
+      <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+      <button type="submit" class="btn btn-sm btn-danger" data-loading-label="Pruning…">Prune Snapshots</button>
+    </form>
+  </div>
+  <div class="row">
+    <div><strong>Archive Completed To-Dos</strong><div class="muted">{{ maint.archivable_todos }} done to-dos older than {{ maint.todo_archive_days }}d (soft archive)</div></div>
+    <form method="post" action="/admin/maintenance/archive-todos" class="inline-form" data-confirm-title="Archive Completed To-Dos" data-confirm-message="Soft-archive {{ maint.archivable_todos }} completed to-dos older than {{ maint.todo_archive_days }} days?">
+      <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+      <button type="submit" class="btn btn-sm" data-loading-label="Archiving…">Archive Done To-Dos</button>
+    </form>
+  </div>
+  <div class="row">
+    <div><strong>Integrity Check &amp; WAL Checkpoint</strong><div class="muted">Verify SQLite pages and truncate WAL</div></div>
+    <form method="post" action="/admin/maintenance/integrity" class="inline-form">
+      <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+      <button type="submit" class="btn btn-sm" data-loading-label="Checking…">Run Integrity Check</button>
+    </form>
+  </div>
+  <div class="row">
+    <div><strong>Audit Log &amp; Alert Webhook</strong><div class="muted">Export immutable JSONL, reset cooldowns, or test alert webhook</div></div>
+    <div class="kcard-actions">
+      <a href="/admin/audit/export" class="btn btn-sm">Export Audit JSONL</a>
+      <form method="post" action="/admin/maintenance/reset-alerts" class="inline-form">
+        <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+        <button type="submit" class="btn btn-sm" data-loading-label="Resetting…">Reset Cooldowns</button>
+      </form>
+      <form method="post" action="/admin/maintenance/test-alert" class="inline-form">
+        <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+        <button type="submit" class="btn btn-sm" data-loading-label="Sending…">Test Alert</button>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}
